@@ -63,7 +63,8 @@ jobs:
           api-level: 35
           arch: x86_64
           target: google_apis
-          disable-animations: true
+          profile: pixel_6
+          disable-animations: false
           script: bash ci/screens.sh
       - uses: actions/upload-artifact@v6
         if: always()
