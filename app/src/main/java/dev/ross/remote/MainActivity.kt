@@ -6,7 +6,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     allowed() -> { refresh(); remote.scan() }
                     asked && !shouldShowRequestPermissionRationale(LOCAL) ->
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
                     else -> permission.launch(LOCAL)
                 }
             })
@@ -86,16 +86,19 @@ class MainActivity : ComponentActivity() {
         remote.background()
         super.onStop()
     }
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    private fun useVolume(keyCode: Int): Boolean {
         val s = remote.state.value
-        if (visible && hasWindowFocus() && s.live && s.prefs.volumeKeys &&
-            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-            if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || event.eventTime - lastVolume >= 140)) {
-                lastVolume = event.eventTime
-                remote.send(Command.Button(if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) Key.VOLUP else Key.VOLDOWN))
-            }
-            return true
-        }
-        return super.dispatchKeyEvent(event)
+        return visible && hasWindowFocus() && s.live && s.prefs.volumeKeys &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
     }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!useVolume(keyCode)) return super.onKeyDown(keyCode,event)
+        if (event.repeatCount == 0 || event.eventTime - lastVolume >= 140) {
+            lastVolume = event.eventTime
+            remote.send(Command.Button(if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) Key.VOLUP else Key.VOLDOWN))
+        }
+        return true
+    }
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        useVolume(keyCode) || super.onKeyUp(keyCode,event)
 }

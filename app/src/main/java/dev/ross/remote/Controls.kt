@@ -29,7 +29,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 internal val colors @Composable get() = MaterialTheme.colorScheme
-internal val haptics = staticCompositionLocalOf { true }
+internal val LocalHaptics = staticCompositionLocalOf { true }
 enum class Panel { MORE, MEDIA, KEYPAD, APPS, TEXT, SETTINGS, DIAGNOSTICS, CHECKS, POWER, FORGET, LEGACY }
 
 enum class Glyph(val path: String) {
@@ -78,7 +78,7 @@ fun Action(
     val pressed by input.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.91f else 1f, tween(85))
     val haptic = LocalHapticFeedback.current
-    val vibrate = haptics.current
+    val vibrate = LocalHaptics.current
     val latest by rememberUpdatedState(click)
     var repeated by remember { mutableStateOf(false) }
     LaunchedEffect(pressed) {
@@ -146,7 +146,7 @@ private fun Pad(diameter: Dp, send: (Command) -> Unit) {
 private fun Touchpad(diameter: Dp, send: (Command) -> Unit) {
     val c = colors
     val haptic = LocalHapticFeedback.current
-    val vibrate = haptics.current
+    val vibrate = LocalHaptics.current
     val sendNow by rememberUpdatedState(send)
     fun hit(key: Key) {
         if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
@@ -179,10 +179,10 @@ private fun Touchpad(diameter: Dp, send: (Command) -> Unit) {
 }
 
 @Composable
-private fun Rocker(mod: Modifier, volume: Boolean, hit: (Key) -> Unit) {
+private fun Rocker(modifier: Modifier, volume: Boolean, hit: (Key) -> Unit) {
     val low = if (volume) Key.VOLDOWN else Key.CHDOWN
     val high = if (volume) Key.VOLUP else Key.CHUP
-    Row(mod.height(62.dp).background(colors.surfaceVariant,CircleShape),verticalAlignment = Alignment.CenterVertically,
+    Row(modifier.height(62.dp).background(colors.surfaceVariant,CircleShape),verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween) {
         Action(low.label,Modifier.weight(1f).fillMaxHeight(),if (volume) Glyph.MINUS else Glyph.DOWN,
             background = Color.Transparent,repeat = true) { hit(low) }

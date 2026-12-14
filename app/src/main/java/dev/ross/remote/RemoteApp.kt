@@ -57,7 +57,7 @@ fun RemoteApp(remote: RemoteController, requestAccess: () -> Unit) {
         }
     }
     MaterialTheme(colorScheme = if (dark) midnight else pearl) {
-        CompositionLocalProvider(haptics provides s.prefs.haptics) {
+        CompositionLocalProvider(LocalHaptics provides s.prefs.haptics) {
             var panel by remember(s.tv?.id,s.setup) { mutableStateOf<Panel?>(null) }
             val show: (Panel) -> Unit = { panel = it }
             val close: () -> Unit = { panel = null }

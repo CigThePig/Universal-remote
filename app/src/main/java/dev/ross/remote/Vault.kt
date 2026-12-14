@@ -1,6 +1,7 @@
 package dev.ross.remote
 
 import android.content.Context
+import androidx.core.content.edit
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,7 @@ class Vault(context: Context) : Store {
     private val data = context.getSharedPreferences("remote", Context.MODE_PRIVATE)
     override var profiles: Profiles
         get() = Profiles.decode(data.getString("profiles", "").orEmpty())
-        set(value) { data.edit().putString("profiles", value.encode()).apply() }
+        set(value) { data.edit { putString("profiles", value.encode()) } }
 
     private val key: SecretKey by lazy {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -41,7 +42,7 @@ class Vault(context: Context) : Store {
     }
     override suspend fun saveToken(tv: Tv, token: String?) = withContext(Dispatchers.IO) {
         val slot = "t." + tv.id
-        if (token == null) data.edit().remove(slot).apply()
+        if (token == null) data.edit { remove(slot) }
         else {
             require(!tv.plain && tv.pin.isNotEmpty())
             val encrypted = cipher().run {
@@ -49,7 +50,7 @@ class Vault(context: Context) : Store {
                 updateAAD(binding(tv))
                 Base64.getEncoder().encodeToString(iv + doFinal(token.toByteArray()))
             }
-            data.edit().putString(slot, encrypted).apply()
+            data.edit { putString(slot, encrypted) }
         }
     }
 }
