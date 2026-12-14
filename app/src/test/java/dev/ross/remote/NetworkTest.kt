@@ -162,4 +162,80 @@ class NetworkTest {
             )
         }
     }
+
+    @Test
+    fun keyboardLifecycleAndOptionalFinishAreSerializedOnSocket() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val frames = CopyOnWriteArrayList<JSONObject>()
+            server.enqueue(
+                socket(ready, """{"event":"ms.remote.imeStart"}""") { ws, text ->
+                    frames.add(JSONObject(text))
+                    if (frames.size == 4) {
+                        ws.send("""{"event":"ms.remote.imeEnd"}""")
+                        ws.send("""{"event":"ms.error"}""")
+                        ws.close(1000, null)
+                    }
+                }
+            )
+            val sample = "  café 📺 + %\n열  "
+            val events =
+                withTimeout(5000) {
+                    net(server)
+                        .session(
+                            tv.copy(plain = true),
+                            null,
+                            flowOf(
+                                Command.Type(sample),
+                                Command.Type("second", false),
+                                Command.Button(Key.ENTER),
+                            ),
+                        )
+                        .toList()
+                }
+            assertTrue(events.contains(Signal.Received(Event.TextField)))
+            assertTrue(events.contains(Signal.Received(Event.TextClosed)))
+            assertTrue(events.contains(Signal.Received(Event.Error)))
+            assertTrue(frames.all { it.getString("method") == "ms.remote.control" })
+            val p = frames.map { it.getJSONObject("params") }
+            assertEquals(
+                listOf("SendInputString", "SendInputEnd", "SendInputString", "SendRemoteKey"),
+                p.map { it.getString("TypeOfRemote") },
+            )
+            assertEquals("base64", p.first().getString("DataOfCmd"))
+            assertEquals(
+                sample,
+                String(
+                    java.util.Base64.getDecoder().decode(p.first().getString("Cmd")),
+                    Charsets.UTF_8,
+                ),
+            )
+            assertEquals(1, p[1].length())
+            assertEquals("KEY_ENTER", p.last().getString("DataOfCmd"))
+            assertFalse(events.toString().contains("café"))
+        }
+    }
+
+    @Test
+    fun secureStateUsesSamePinAsRemoteAndNeverForwardsToken() = runBlocking {
+        tlsServer().use { server ->
+            server.enqueue(socket(ready))
+            server.enqueue(MockResponse.Builder().body("""{"id":"abc","visible":true}""").build())
+            val provider = net(server)
+            val result =
+                provider.session(tv, null, emptyFlow()).first { it is Signal.Connected }
+                    as Signal.Connected
+            server.takeRequest()
+            assertEquals(
+                AppStatus.VISIBLE,
+                provider.app(tv.copy(pin = result.pin), "abc", Method.SECURE, false).status,
+            )
+            assertEquals("/api/v2/applications/abc", server.takeRequest().target)
+            assertEquals(
+                AppStatus.UNKNOWN,
+                provider.app(tv.copy(pin = "changed"), "abc", Method.SECURE, false).status,
+            )
+            assertEquals(2, server.requestCount)
+        }
+    }
 }

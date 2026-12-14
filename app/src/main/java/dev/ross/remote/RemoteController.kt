@@ -128,6 +128,10 @@ class RemoteController(
     private var queue: Channel<Command>? = null
     private var serviceJob: Job? = null
     private var guardJob: Job? = null
+    // The Samsung launch reply has no request ID. Never present a previous
+    // selection's status on a newly opened app or a different transport.
+    private var selection = 0L
+    private var awaitingSocketReply = false
     private var lastLaunch = 0L
     private var powerAt = 0L
     private var offHint: Job? = null
@@ -145,6 +149,8 @@ class RemoteController(
     }
 
     fun clearAppMessage() {
+        selection++
+        awaitingSocketReply = false
         s = s.copy(appMessage = "")
     }
 
@@ -270,10 +276,13 @@ class RemoteController(
             return
         }
         if (launch) lastLaunch = now
+        clearAppMessage()
+        val requestSelection = selection
         if (method in listOf(Method.NATIVE, Method.DEEP)) {
             if (!launch) return
             val deep = method == Method.DEEP
             val action = if (deep) "deep link" else "native"
+            awaitingSocketReply = true
             s = s.copy(appMessage = "Request queued · Check your TV.")
             log("Apps · WebSocket $action requested")
             send(Command.Launch(app.copy(deep = deep)))
@@ -290,7 +299,8 @@ class RemoteController(
                 result.response?.let { "HTTP $it" }
                     ?: if (result.transmitted) "Sent, no reply" else "No reply"
             log("Apps · ${method.name} $response · ${result.status.name}")
-            s = s.copy(appMessage = "$response · ${result.status.message}")
+            if (requestSelection == selection)
+                s = s.copy(appMessage = "$response · ${result.status.message}")
         }
     }
 
@@ -364,6 +374,7 @@ class RemoteController(
     }
 
     private fun stopWork() {
+        clearAppMessage()
         offHint?.cancel()
         scanning?.cancel()
         serviceJob?.cancel()
@@ -630,11 +641,19 @@ class RemoteController(
                                             observed(Feature.REMOTE)
                                             val code = event.code?.let { " $it" }.orEmpty()
                                             log("Apps · launch response$code · state unknown")
-                                            s =
-                                                s.copy(
-                                                    appMessage =
-                                                        "TV replied$code. App visibility unconfirmed."
-                                                )
+                                            if (awaitingSocketReply) {
+                                                awaitingSocketReply = false
+                                                val result =
+                                                    when (event.code) {
+                                                        401,
+                                                        403 -> AppStatus.DENIED.message
+                                                        404 -> AppStatus.MISSING.message
+                                                        405,
+                                                        501 -> AppStatus.UNSUPPORTED.message
+                                                        else -> "App visibility unconfirmed."
+                                                    }
+                                                s = s.copy(appMessage = "TV replied$code. $result")
+                                            }
                                         }
                                         Event.Error ->
                                             notice(
@@ -643,7 +662,11 @@ class RemoteController(
                                         else -> Unit
                                     }
                                 is Signal.Queued -> {
-                                    log("${signal.label} queued")
+                                    log(
+                                        if (signal.label.singleOrNull()?.isDigit() == true)
+                                            "Number key queued"
+                                        else "${signal.label} queued"
+                                    )
                                     when (signal.label) {
                                         Key.POWER.label -> {
                                             powerAt = System.nanoTime()
@@ -674,7 +697,7 @@ class RemoteController(
                                             notice("Screen on requested. Check the display.")
                                         }
                                         "Launch" ->
-                                            if (!s.appMessage.startsWith("TV replied"))
+                                            if (awaitingSocketReply)
                                                 s =
                                                     s.copy(
                                                         appMessage =
@@ -695,6 +718,7 @@ class RemoteController(
                         failure = Failure.OFFLINE
                     }
                     channel.cancel()
+                    clearAppMessage()
                     queue = null
                     appTimeout?.cancel()
                     serviceJob?.cancel()
@@ -817,7 +841,10 @@ class RemoteController(
                 appTimeout?.cancel()
                 s = s.copy(requesting = false)
             }
-            if (cmd is Command.Launch) s = s.copy(appMessage = "Queue full. Launch not sent.")
+            if (cmd is Command.Launch) {
+                awaitingSocketReply = false
+                s = s.copy(appMessage = "Queue full. Launch not sent.")
+            }
             notice("Busy. Try again.")
             return
         }

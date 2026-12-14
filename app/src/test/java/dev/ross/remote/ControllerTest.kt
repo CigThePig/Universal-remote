@@ -30,6 +30,8 @@ class ControllerTest {
     private var expired = false
     private var wakeCount = 0
     private var changeIp = false
+    private var quiet = false
+    private var shutdown = false
     private val fake =
         object : Provider {
             override fun scan() = flowOf(other, moved)
@@ -39,6 +41,16 @@ class ControllerTest {
             override suspend fun wake(mac: String): WakeReceipt {
                 wakeCount++
                 return WakeReceipt(12, true)
+            }
+
+            override suspend fun app(
+                tv: Tv,
+                id: String,
+                method: Method,
+                launch: Boolean,
+            ): AppResult {
+                delay(1500)
+                return AppResult(201, AppStatus.VISIBLE, true)
             }
 
             override fun session(tv: Tv, token: String?, commands: Flow<Command>) = flow {
@@ -55,10 +67,13 @@ class ControllerTest {
                 emit(Signal.Connected("pin", "token-" + tv.id))
                 commands.collect {
                     calls.add(tv.id to it)
-                    if (it == Command.Apps)
+                    if (it == Command.Apps && !quiet)
                         emit(Signal.Received(Event.Apps(listOf(AppLink("first", "First")))))
-                    else if (it is Command.Button && it.key == Key.POWER)
+                    else if (it is Command.Button && it.key == Key.POWER) {
                         emit(Signal.Queued("Power"))
+                        if (shutdown) throw java.io.IOException()
+                    } else if (it is Command.Button && it.key.label.length == 1)
+                        emit(Signal.Queued(it.key.label))
                     else emit(Signal.Queued("Key"))
                 }
             }
@@ -177,5 +192,143 @@ class ControllerTest {
         remote.send(Command.Button(Key.POWER))
         assertEquals(1, calls.count { it.second == Command.Button(Key.POWER) })
         remote.background()
+    }
+
+    @Test
+    fun delayedWakeQueuesOnlyOneOnCommandAndNeverAToggle() = runTest {
+        val remote = start()
+        outage = true
+        remote.retry()
+        advanceTimeBy(4500)
+        remote.retry(wake = true)
+        remote.retry(wake = true)
+        runCurrent()
+        assertEquals(Status.STARTING, remote.state.value.status)
+        advanceTimeBy(2600)
+        assertFalse(remote.state.value.live)
+        assertTrue(calls.isEmpty())
+        outage = false
+        advanceTimeBy(3500)
+        runCurrent()
+        assertTrue(remote.state.value.live)
+        assertEquals("token-first", opens.last().second)
+        remote.screenOn()
+        remote.send(Command.Button(Key.POWER))
+        remote.background()
+        remote.foreground(true, "Wi-Fi", 2L)
+        advanceTimeBy(20000)
+        runCurrent()
+        assertEquals(1, wakeCount)
+        assertEquals(listOf(tv.id to Command.Button(Key.POWERON)), calls)
+        assertFalse(remote.state.value.wakeGuard)
+    }
+
+    @Test
+    fun cancellationDuringStartupNeverReplaysWake() = runTest {
+        val remote = start()
+        outage = true
+        remote.retry()
+        advanceTimeBy(5000)
+        remote.retry(wake = true)
+        runCurrent()
+        remote.background()
+        outage = false
+        advanceTimeBy(60000)
+        remote.foreground(true, "Wi-Fi", 1L)
+        advanceTimeBy(5000)
+        assertEquals(1, wakeCount)
+        assertTrue(remote.state.value.live)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun evidenceAndOverrideSurviveRediscoveryWithoutLeakingAcrossTvs() = runTest {
+        val remote = start()
+        remote.send(Command.Apps)
+        runCurrent()
+        remote.mac("02-11-22-33-44-55")
+        remote.select(other)
+        runCurrent()
+        assertTrue(remote.state.value.tv!!.evidence.isEmpty())
+        assertFalse(remote.state.value.tv!!.manualMac)
+        remote.select(moved)
+        runCurrent()
+        assertEquals(moved.ip, remote.state.value.tv!!.ip)
+        assertEquals(setOf(Feature.LIST), remote.state.value.tv!!.evidence)
+        assertEquals("02:11:22:33:44:55", remote.state.value.tv!!.mac)
+        remote.resetEvidence()
+        assertTrue(remote.state.value.tv!!.evidence.isEmpty())
+        assertEquals("token-first", store.token(tv))
+    }
+
+    @Test
+    fun throttlesLaunchAndBoundsEventHistory() = runTest {
+        val remote = start()
+        val app = AppLink("custom.id", "Never export this")
+        remote.application(app, Method.NATIVE)
+        remote.application(app, Method.DEEP)
+        runCurrent()
+        assertEquals(listOf(tv.id to Command.Launch(app.copy(deep = false))), calls)
+        repeat(80) {
+            remote.send(Command.Button(Key.UP))
+            runCurrent()
+        }
+        assertEquals(60, remote.state.value.history.size)
+        assertFalse(remote.state.value.report("2", "17", "test").contains(app.name))
+    }
+
+    @Test
+    fun standbyOnlyAfterOwnerPowerAndNoReconnectLoop() = runTest {
+        val remote = start()
+        shutdown = true
+        remote.send(Command.Button(Key.POWER))
+        advanceTimeBy(40000)
+        assertEquals(Status.STANDBY, remote.state.value.status)
+        assertEquals(1, opens.size)
+        assertEquals(0, wakeCount)
+        assertEquals(1, calls.size)
+    }
+
+    @Test
+    fun listSilenceIsUnknownAndRetryStillWorks() = runTest {
+        val remote = start()
+        quiet = true
+        remote.send(Command.Apps)
+        advanceTimeBy(5400)
+        assertTrue(remote.state.value.listingTimedOut)
+        assertFalse(remote.state.value.requesting)
+        assertTrue(remote.state.value.tv!!.evidence.isEmpty())
+        quiet = false
+        remote.send(Command.Apps)
+        runCurrent()
+        assertFalse(remote.state.value.listingTimedOut)
+        assertTrue(Feature.LIST in remote.state.value.tv!!.evidence)
+    }
+
+    @Test
+    fun delayedAppResponseCannotOverwriteANewSelectionOrDevice() = runTest {
+        val remote = start()
+        remote.application(catalog.first(), Method.DIAL)
+        runCurrent()
+        assertTrue(remote.state.value.busy)
+        remote.clearAppMessage()
+        advanceTimeBy(2000)
+        assertEquals("", remote.state.value.appMessage)
+        assertTrue(Feature.DIAL in remote.state.value.tv!!.evidence)
+        remote.application(catalog.first(), Method.LOCAL, false)
+        runCurrent()
+        remote.select(other)
+        advanceTimeBy(2300)
+        assertEquals("", remote.state.value.appMessage)
+        assertTrue(remote.state.value.tv!!.evidence.isEmpty())
+        assertFalse(remote.state.value.busy)
+    }
+
+    @Test
+    fun numberPadHistoryIsRedacted() = runTest {
+        val remote = start()
+        remote.send(Command.Button(Key.D4))
+        runCurrent()
+        assertTrue(remote.state.value.history.last().endsWith("Number key queued"))
     }
 }
