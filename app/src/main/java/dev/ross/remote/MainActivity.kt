@@ -1,0 +1,101 @@
+package dev.ross.remote
+
+import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+
+private const val LOCAL = "android.permission.ACCESS_LOCAL_NETWORK"
+
+class RemoteModel(app: Application) : AndroidViewModel(app) {
+    val remote = RemoteController(viewModelScope, Vault(app), SamsungNetwork())
+}
+
+class MainActivity : ComponentActivity() {
+    private val model by viewModels<RemoteModel>()
+    private val remote get() = model.remote
+    private val manager by lazy { getSystemService(ConnectivityManager::class.java)!! }
+    private var visible = false
+    private var asked = false
+    private var lastVolume = 0L
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        asked = true
+        refresh()
+        if (allowed && remote.state.value.setup) remote.scan()
+    }
+    private fun allowed() = Build.VERSION.SDK_INT < 37 || checkSelfPermission(LOCAL) == PackageManager.PERMISSION_GRANTED
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = runOnUiThread { refresh() }
+        override fun onLost(network: Network) = runOnUiThread { refresh() }
+        override fun onCapabilitiesChanged(network: Network, c: NetworkCapabilities) = runOnUiThread { refresh() }
+    }
+    private fun refresh() {
+        if (!visible) return
+        val n = manager.activeNetwork
+        val caps = manager.getNetworkCapabilities(n)
+        val name = when {
+            caps == null -> "Offline"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "Other network"
+        }
+        remote.foreground(allowed(), name, n?.networkHandle?.takeUnless { name == "Other network" })
+    }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            RemoteApp(remote, requestAccess = {
+                when {
+                    allowed() -> { refresh(); remote.scan() }
+                    asked && !shouldShowRequestPermissionRationale(LOCAL) ->
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    else -> permission.launch(LOCAL)
+                }
+            })
+        }
+    }
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        manager.registerDefaultNetworkCallback(callback)
+        refresh()
+    }
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+    override fun onStop() {
+        visible = false
+        manager.unregisterNetworkCallback(callback)
+        remote.background()
+        super.onStop()
+    }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val s = remote.state.value
+        if (visible && hasWindowFocus() && s.live && s.prefs.volumeKeys &&
+            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || event.eventTime - lastVolume >= 140)) {
+                lastVolume = event.eventTime
+                remote.send(Command.Button(if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) Key.VOLUP else Key.VOLDOWN))
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+}

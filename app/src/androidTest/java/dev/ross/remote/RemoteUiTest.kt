@@ -1,0 +1,127 @@
+package dev.ross.remote
+
+import android.graphics.Bitmap
+import android.os.Build
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.lifecycleScope
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.junit.*
+import java.io.File
+
+class RemoteUiTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val discover = CompletableDeferred<Unit>()
+    private val accept = CompletableDeferred<Unit>()
+    private val sent = mutableListOf<Command>()
+    private val sample = Tv("192.168.1.42","sample","Living Room","QN55Q80","", "20:11:22:33:44:55",true)
+    private val second = Tv("192.168.1.49","other","Bedroom","UE43")
+    private val fake = object : Provider {
+        override fun scan() = flow { discover.await(); emit(sample); emit(second) }
+        override suspend fun identify(ip: String) = sample
+        override suspend fun wake(mac: String) { error("No automatic power actions") }
+        override fun session(tv: Tv, token: String?, commands: Flow<Command>) = flow {
+            if (tv.id == second.id) {
+                emit(Signal.End(Failure.OFFLINE))
+                return@flow
+            }
+            emit(Signal.Pairing)
+            accept.await()
+            emit(Signal.Connected("sample-certificate","test-credential"))
+            commands.collect {
+                sent.add(it)
+                if (it == Command.Apps) emit(Signal.Received(Event.Apps(
+                    listOf("Apple TV","Disney+","Netflix","Plex","Prime Video","YouTube").map { title -> AppLink(title,title) })))
+            }
+        }
+    }
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        Thread.sleep(430)
+        val dir = File(inst.targetContext.getExternalFilesDir(null), "screens")
+        dir.mkdirs()
+        val image = checkNotNull(inst.uiAutomation.takeScreenshot())
+        File(dir,"$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG,100,it) }
+        image.recycle()
+    }
+    private fun tap(text: String) { rule.onNodeWithText(text).performScrollTo().performClick() }
+    private fun button(name: String) { rule.onNodeWithContentDescription(name).performClick() }
+    private fun waitText(text: String) {
+        rule.waitUntil(5000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun remoteWalkthrough() {
+        shot("01-launch")
+        val prefs = object : Store {
+            override var profiles = Profiles(prefs = Preferences(appearance = Appearance.Dark))
+            override suspend fun token(tv: Tv) = null
+            override suspend fun saveToken(tv: Tv,token: String?) {}
+        }
+        lateinit var remote: RemoteController
+        rule.runOnUiThread {
+            val activity = rule.activity
+            remote = RemoteController(activity.lifecycleScope,prefs,fake)
+            remote.foreground(true,"Wi-Fi",1L)
+            activity.setContent { RemoteApp(remote) { remote.scan() } }
+        }
+        tap("Find TVs")
+        shot("02-search")
+        discover.complete(Unit)
+        waitText("Living Room")
+        shot("03-select")
+        tap("Living Room")
+        waitText("Check your TV")
+        shot("04-pair")
+        accept.complete(Unit)
+        waitText("Connected")
+        shot("05-remote-dark")
+        button("Up")
+        button("Volume up")
+        tap("Touchpad")
+        shot("06-touchpad")
+        rule.onNodeWithContentDescription("Touchpad").performTouchInput { swipeLeft() }
+        tap("D-pad")
+        button("More")
+        shot("07-more")
+        button("Close")
+        for (name in listOf("Media","Keypad","Text","Apps")) {
+            tap(name)
+            if (name == "Apps") waitText("YouTube")
+            shot("08-" + name.lowercase())
+            button("Close")
+        }
+        button("Settings")
+        shot("09-settings")
+        tap("Diagnostics")
+        shot("10-diagnostics")
+        button("Close")
+        rule.runOnIdle {
+            Assert.assertTrue(sent.contains(Command.Button(Key.UP)))
+            Assert.assertTrue(sent.contains(Command.Button(Key.VOLUP)))
+            Assert.assertTrue(sent.contains(Command.Button(Key.LEFT)))
+            Assert.assertFalse(sent.contains(Command.Button(Key.POWER)))
+            remote.options(prefs.profiles.prefs.copy(appearance = Appearance.Light))
+        }
+        shot("11-remote-light")
+        rule.runOnIdle { remote.foreground(true,"Offline",null) }
+        shot("12-disconnected")
+        rule.runOnIdle { remote.foreground(true,"Wi-Fi",2L); remote.select(second) }
+        waitText("Choose TV")
+        shot("13-unreachable")
+    }
+
+    @Test fun encryptedTokenIsBoundToTv() = runBlocking {
+        val store = Vault(inst.targetContext)
+        val tv = sample.copy(pin = "fixture")
+        store.saveToken(tv, "demo-token")
+        Assert.assertEquals("demo-token",store.token(tv))
+        Assert.assertTrue(runCatching { store.token(tv.copy(pin = "other")) }.isFailure)
+        store.saveToken(tv,null)
+        Assert.assertNull(store.token(tv))
+    }
+}

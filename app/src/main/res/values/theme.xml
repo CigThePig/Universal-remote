@@ -1,0 +1,9 @@
+<resources>
+    <color name="launcher">#112421</color>
+    <string name="app_name">Universal Remote</string>
+    <style name="Theme.Remote" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101418</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

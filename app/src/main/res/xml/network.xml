@@ -1,0 +1,5 @@
+<network-security-config>
+    <!-- Dynamic private IPv4 addresses on 8001. SamsungNetwork checks the destination,
+         disables redirects and proxies, and never uses a token on this port. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
