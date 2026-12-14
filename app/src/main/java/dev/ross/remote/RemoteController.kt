@@ -63,6 +63,9 @@ data class State(
     val displayHint: String = "",
     val recentPowerOff: Boolean = false,
     val listingTimedOut: Boolean = false,
+    val checkingPower: Boolean = false,
+    val confirmPower: Boolean = false,
+    val attempt: Long = 0,
 ) {
     val prefs
         get() = profiles.prefs
@@ -122,6 +125,53 @@ class RemoteController(
         }
 
     private var active = false
+    internal var savedOnly = false
+    private var checking: Job? = null
+    private var powerTap: Long? = null
+
+    internal fun systemEvent(source: String) = log("Quick access · $source")
+
+    fun rememberRoute(app: AppLink, method: Method?) {
+        val tv = s.tv ?: return
+        if (!s.saved || !validAppId(app.id)) return
+        val routes = tv.routes - app.id
+        update(tv.copy(routes = if (method == null) routes else
+            (mapOf(app.id to method) + routes).entries.take(80).associate { it.toPair() }))
+    }
+
+    fun dismissPower() { s = s.copy(confirmPower = false) }
+
+    fun power() {
+        val now = System.nanoTime()
+        if (!active || s.confirmPower || powerTap?.let { now - it in 0..2_500_000_000L } == true) return
+        powerTap = now
+        val tv = s.tv ?: return
+        when (powerChoice(s)) {
+            PowerAction.WAKE -> { log("Power · offline wake"); retry(wake = true) }
+            PowerAction.SCREEN -> screenOn()
+            PowerAction.CHECK -> {
+                s = s.copy(checkingPower = true)
+                checking = scope.launch {
+                    val fresh = try {
+                        withTimeoutOrNull(850) { provider.power(tv) } ?: ReportedPower.Unknown
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) { ReportedPower.Unknown }
+                    ensureActive()
+                    s = s.copy(checkingPower = false)
+                    if (!s.live || s.tv?.id != tv.id) return@launch
+                    log("Power · fresh display field $fresh")
+                    when (powerChoice(s, fresh)) {
+                        PowerAction.SCREEN -> screenOn()
+                        PowerAction.OFF -> send(Command.Button(Key.POWER))
+                        PowerAction.ASK -> s = s.copy(confirmPower = true)
+                        else -> Unit
+                    }
+                }
+            }
+            PowerAction.HELP -> notice("Check your Wi-Fi and TV connection. See Help in Settings.")
+            else -> Unit
+        }
+    }
     private var connection: Job? = null
     private var scanning: Job? = null
     private var appTimeout: Job? = null
@@ -265,7 +315,13 @@ class RemoteController(
         )
     }
 
-    fun application(app: AppLink, method: Method, launch: Boolean = true) {
+    fun launchApp(app: AppLink) {
+        val tv = s.tv ?: return
+        if (!s.live) { notice("Connect to your TV first."); return }
+        application(app, tv.preferred(app), everyday = true)
+    }
+
+    fun application(app: AppLink, method: Method, launch: Boolean = true, everyday: Boolean = false) {
         val tv = s.tv ?: return
         if (!s.live || !active || s.busy || !validAppId(app.id)) return
         if (method == Method.DIAL && dialName(app.id) == null) return
@@ -278,12 +334,13 @@ class RemoteController(
         if (launch) lastLaunch = now
         clearAppMessage()
         val requestSelection = selection
+        if (everyday) s = s.copy(appMessage = "Opening on your TV…")
         if (method in listOf(Method.NATIVE, Method.DEEP)) {
             if (!launch) return
             val deep = method == Method.DEEP
             val action = if (deep) "deep link" else "native"
             awaitingSocketReply = true
-            s = s.copy(appMessage = "Request queued · Check your TV.")
+            s = s.copy(appMessage = "Check your TV for the app.")
             log("Apps · WebSocket $action requested")
             send(Command.Launch(app.copy(deep = deep)))
             return
@@ -300,7 +357,12 @@ class RemoteController(
                     ?: if (result.transmitted) "Sent, no reply" else "No reply"
             log("Apps · ${method.name} $response · ${result.status.name}")
             if (requestSelection == selection)
-                s = s.copy(appMessage = "$response · ${result.status.message}")
+                s = s.copy(appMessage = if (everyday) when (result.status) {
+                    AppStatus.VISIBLE -> "The TV reports the app is open."
+                    AppStatus.RUNNING -> "The app is running. Check the TV screen."
+                    AppStatus.MISSING, AppStatus.DENIED, AppStatus.UNSUPPORTED -> "Couldn’t open it this way. Try launch options."
+                    else -> "Check your TV. If nothing changed, try launch options."
+                } else "$response · ${result.status.message}")
         }
     }
 
@@ -374,6 +436,7 @@ class RemoteController(
     }
 
     private fun stopWork() {
+        cancelCheck()
         clearAppMessage()
         offHint?.cancel()
         scanning?.cancel()
@@ -383,6 +446,11 @@ class RemoteController(
         queue?.cancel()
         queue = null
         s = s.copy(scanning = false, requesting = false, busy = false, ime = false)
+    }
+
+    private fun cancelCheck() {
+        checking?.cancel()
+        s = s.copy(checkingPower = false, confirmPower = false)
     }
 
     private fun available(): Boolean {
@@ -540,6 +608,10 @@ class RemoteController(
                             null
                         }
                 ensureActive()
+                if (savedOnly && (token.isNullOrEmpty() || !tv.quickEligible())) {
+                    fail(Failure.AUTH, tv)
+                    return@launch
+                }
                 val ordinary = listOf(900L, 2600L)
                 var retries = if (wake) listOf(2000L, 4000L, 6500L, 8500L) else ordinary
                 var attempts = 0
@@ -547,6 +619,7 @@ class RemoteController(
                 var searched = false
                 var since = System.nanoTime()
                 while (isActive) {
+                    s = s.copy(attempt = s.attempt + 1)
                     val channel = Channel<Command>(8)
                     queue = channel
                     var failure = Failure.CLOSED
@@ -674,7 +747,7 @@ class RemoteController(
                                                 s.copy(
                                                     recentPowerOff = true,
                                                     displayHint =
-                                                        "Power requested. If the screen is dark, use Screen on.",
+                                                        "Power requested. Check the TV.",
                                                 )
                                             offHint?.cancel()
                                             offHint =
@@ -692,7 +765,7 @@ class RemoteController(
                                             s =
                                                 s.copy(
                                                     displayHint =
-                                                        "Screen on requested. Check the display."
+                                                        "Turning on… Check the TV."
                                                 )
                                             notice("Screen on requested. Check the display.")
                                         }
@@ -701,12 +774,12 @@ class RemoteController(
                                                 s =
                                                     s.copy(
                                                         appMessage =
-                                                            "Queued on the TV connection. Launch unconfirmed."
+                                                            "Request sent. Check your TV."
                                                     )
                                         "Text + input end",
                                         "Text only",
                                         "Input end" ->
-                                            notice("Queued. Check the selected TV field.")
+                                            notice("Check the selected TV field.")
                                     }
                                 }
                                 is Signal.End -> failure = signal.reason
@@ -717,6 +790,7 @@ class RemoteController(
                     } catch (_: Exception) {
                         failure = Failure.OFFLINE
                     }
+                    cancelCheck()
                     channel.cancel()
                     clearAppMessage()
                     queue = null

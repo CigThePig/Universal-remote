@@ -1,0 +1,20 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+    android:orientation="horizontal" android:background="@drawable/widget_bg">
+    <TextView android:id="@+id/open" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Open TV remote"
+        android:text="TV" android:textStyle="bold" android:textSize="18sp" android:textColor="#A4F4D4"/>
+    <TextView android:id="@+id/down" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="TV volume down"
+        android:text="−" android:textStyle="bold" android:textSize="25sp" android:textColor="#EFF7FF"/>
+    <TextView android:id="@+id/mute" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Mute TV"
+        android:text="Mute" android:textStyle="bold" android:textSize="14sp" android:textColor="#EFF7FF"/>
+    <TextView android:id="@+id/up" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="TV volume up"
+        android:text="+" android:textStyle="bold" android:textSize="25sp" android:textColor="#EFF7FF"/>
+</LinearLayout>

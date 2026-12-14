@@ -16,6 +16,9 @@ data class Preferences(
     val touch: Boolean = false,
     val shortcut: Key = Key.SOURCE,
     val sensitivity: Sensitivity = Sensitivity.Normal,
+    val locked: Boolean = false,
+    val lockedPower: Boolean = false,
+    val notification: Boolean = false,
 )
 
 data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Preferences()) {
@@ -24,6 +27,9 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
     fun encode() =
         JSONObject()
             .put("theme", prefs.appearance.name)
+            .put("locked", prefs.locked)
+            .put("lockedPower", prefs.lockedPower)
+            .put("notification", prefs.notification)
             .put("haptics", prefs.haptics)
             .put("volume", prefs.volumeKeys)
             .put("touch", prefs.touch)
@@ -49,6 +55,7 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                                 .put("tokenSupport", t.tokenSupport)
                                 .put("pin", t.pin)
                                 .put("plain", t.plain)
+                                .put("routes", JSONObject(t.routes.mapValues { it.value.name }))
                                 .put("results", JSONObject(t.results))
                                 .put(
                                     "favorites",
@@ -82,6 +89,9 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                             Key.valueOf(data.getString("shortcut")),
                             Sensitivity.entries.find { it.name == data.optString("sensitivity") }
                                 ?: Sensitivity.Normal,
+                            data.optBoolean("locked"),
+                            data.optBoolean("lockedPower"),
+                            data.optBoolean("notification"),
                         )
                     val tvs = data.getJSONArray("devices")
                     Profiles(
@@ -113,6 +123,11 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                                         results.getString(it)
                                     },
                                     networkType = o.optString("network"),
+                                    routes = o.optJSONObject("routes")?.let { routes ->
+                                        routes.keys().asSequence().filter(::validAppId).take(80).mapNotNull { id ->
+                                            Method.entries.find { it.name == routes.optString(id) }?.let { id to it }
+                                        }.toMap()
+                                    }.orEmpty(),
                                     wifiMac = o.optString("wifi"),
                                     wiredMac = o.optString("wired"),
                                     manualMac = o.optBoolean("manual"),

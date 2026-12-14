@@ -76,6 +76,7 @@ data class Tv(
     val manualMac: Boolean = false,
     val evidence: Set<Feature> = emptySet(),
     val reported: ReportedPower = ReportedPower.Unknown,
+    val routes: Map<String, Method> = emptyMap(),
 )
 
 data class AppLink(val id: String, val name: String, val deep: Boolean = true)

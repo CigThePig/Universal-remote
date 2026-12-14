@@ -23,7 +23,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
-private val midnight =
+internal val midnight =
     darkColorScheme(
         background = Color(0xff101418),
         surface = Color(0xff181e23),
@@ -115,6 +115,7 @@ fun RemoteApp(remote: RemoteController, requestAccess: () -> Unit) {
                     }
                 }
             }
+            PowerQuestion(s, remote)
             panel?.let { current ->
                 ModalBottomSheet(
                     onDismissRequest = close,
@@ -309,7 +310,12 @@ private fun Header(s: State, remote: RemoteController, show: (Panel) -> Unit) {
                         .background(if (s.live) colors.primary else colors.outline, CircleShape)
                 )
                 Text(
-                    (if (s.live && s.recentPowerOff) "Check screen" else s.status.title) +
+                    (when {
+                        s.checkingPower -> "Checking TV…"
+                        s.live && s.recentPowerOff -> "Power requested"
+                        s.live && s.wakeGuard -> "Starting TV…"
+                        else -> s.status.title
+                    }) +
                         if (s.live && s.tv?.plain == true) " · Unencrypted" else "",
                     color = if (s.live) colors.primary else colors.onSurfaceVariant,
                     fontSize = 13.sp,
@@ -325,7 +331,7 @@ private fun Header(s: State, remote: RemoteController, show: (Panel) -> Unit) {
             background = colors.error.copy(.12f),
             tint = colors.error,
         ) {
-            show(Panel.POWER)
+            remote.power()
         }
     }
 }
@@ -349,10 +355,10 @@ private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit
             when (s.status) {
                 Status.PAIR ->
                     "Choose Allow for Universal Remote on the TV. Samsung requires this approval to protect your TV. Without a remote, try the TV’s physical controller or a supported USB keyboard with arrows and Enter. Controls vary by model."
-                Status.CONNECTING -> "Connecting to ${s.tv?.ip}. Choose Allow if your TV asks."
-                Status.WAKE -> "Sending local wake packets…"
+                Status.CONNECTING -> "Choose Allow if your TV asks."
+                Status.WAKE -> "Waking your TV…"
                 Status.STARTING ->
-                    "Waiting for the TV’s network connection. A sent packet does not confirm the screen is on."
+                    "Give your TV a moment to start. Keep the remote open."
                 Status.AUTH ->
                     "Check External Device Manager → Device Connect Manager → Device List on the TV. Remove a denied entry, then choose Pair again."
                 else -> s.problem.ifEmpty { "Reconnect or choose another TV." }
@@ -367,7 +373,7 @@ private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit
                     show(Panel.LEGACY)
                 }
             if (!s.tv?.mac.isNullOrEmpty())
-                Item("Wake TV", "Send a Wake-on-LAN packet", Glyph.POWER) { show(Panel.POWER) }
+                Item("Turn TV on", "Try waking your TV", Glyph.POWER) { remote.power() }
         }
         OutlinedButton(
             onClick = remote::devices,
@@ -375,6 +381,6 @@ private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit
         ) {
             Text(if (waiting) "Cancel" else "Choose TV")
         }
-        Item("Diagnostics", s.protocol) { show(Panel.DIAGNOSTICS) }
+        Item("Connection help", "Pairing and power", Glyph.TV) { show(Panel.HELP) }
     }
 }

@@ -2,7 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-    <application
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:name=".RemoteAppHost"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/extraction"
@@ -17,5 +18,18 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".CompactActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="dev.ross.remote.compact"
+            android:launchMode="singleTask" android:label="TV remote" />
+        <receiver android:name=".QuickReceiver" android:exported="false" />
+        <receiver android:name=".RemoteWidget" android:exported="false" android:label="TV remote">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_widget" />
+        </receiver>
+        <service android:name=".RemoteTile" android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:icon="@drawable/ic_quick" android:label="TV remote">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
     </application>
 </manifest>

@@ -1,0 +1,155 @@
+package dev.ross.remote
+
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+class CompactActivity : ComponentActivity() {
+    private var attached = false
+
+    @Suppress("DEPRECATION")
+    private fun configure(allowed: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(allowed)
+        else if (allowed) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        configure(session.remote.state.value.prefs.locked)
+        setContent {
+            val remote = session.remote
+            val s by remote.state.collectAsStateWithLifecycle()
+            LaunchedEffect(s.prefs.locked) {
+                configure(s.prefs.locked)
+                if (!s.prefs.locked && lockedNow) finish()
+            }
+            MaterialTheme(colorScheme = midnight) {
+                CompositionLocalProvider(LocalHaptics provides s.prefs.haptics) {
+                    Compact(s, remote, { finish() }) {
+                        val now = remote.state.value
+                        !isFinishing && attached && (hasWindowFocus() || s.confirmPower) &&
+                            now.tv?.id == s.tv?.id && now.tv?.quickEligible() == true &&
+                            (now.prefs.locked || !lockedNow) && (!it || now.prefs.lockedPower)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val s = session.remote.state.value
+        if ((!s.prefs.locked && lockedNow) || !s.saved || s.tv?.quickEligible() != true || s.setup || !localAllowed()) {
+            finish()
+            return
+        }
+        attached = true
+        session.acquire(this)
+        session.remote.systemEvent(when (intent.action) {
+            "tile" -> "Tile opened"
+            "widget" -> "Widget opened"
+            "notification" -> "Notification opened"
+            else -> "Compact remote opened"
+        })
+    }
+
+    override fun onStop() {
+        if (attached) session.release(this)
+        attached = false
+        super.onStop()
+    }
+}
+
+@Composable
+internal fun PowerQuestion(s: State, remote: RemoteController, allowed: () -> Boolean = { true }) {
+    if (s.confirmPower && s.live) {
+        AlertDialog(
+            onDismissRequest = remote::dismissPower,
+            title = { Text("Turn off the TV?") },
+            text = { Text("If the screen is already dark, choose Turn on instead.") },
+            confirmButton = {
+                Button(onClick = {
+                    remote.dismissPower()
+                    if (allowed()) remote.send(Command.Button(Key.POWER))
+                }) { Text("Turn off") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    remote.dismissPower()
+                    if (allowed()) remote.screenOn()
+                }) { Text("Turn on") }
+            }
+        )
+    }
+}
+
+@Composable
+internal fun Compact(s: State, remote: RemoteController, close: () -> Unit, allowed: (Boolean) -> Boolean) {
+    val c = colors
+    fun press(command: Command) {
+        if (s.live && allowed(false)) remote.send(command)
+    }
+    fun hit(key: Key) = press(Command.Button(key))
+    Surface(color = c.background, modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
+            val diameter = minOf(268.dp, maxWidth - 68.dp, (maxHeight - 386.dp).coerceAtLeast(200.dp))
+            Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("TV remote", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Text(when {
+                            s.checkingPower -> "Checking TV…"
+                            s.wakeGuard -> "Starting TV…"
+                            s.recentPowerOff -> "Power requested"
+                            else -> s.status.title
+                        },color = if(s.live) c.primary else c.onSurfaceVariant)
+                    }
+                    if (s.prefs.lockedPower) Action("Power", icon=Glyph.POWER,
+                        background=c.error.copy(.12f), tint=c.error) { if (allowed(true)) remote.power() }
+                    Spacer(Modifier.width(12.dp))
+                    Action("Close remote", icon=Glyph.CLOSE, click=close)
+                }
+                if (s.live) {
+                    Pad(diameter, ::press)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf(Key.RETURN to Glyph.RETURN, Key.HOME to Glyph.HOME,
+                            Key.PLAY to Glyph.PLAY, Key.PAUSE to Glyph.PAUSE).forEach { (key, icon) ->
+                            Action(key.label, Modifier.weight(1f).height(60.dp), icon) { hit(key) }
+                        }
+                    }
+                    Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Rocker(Modifier.weight(1f), true, ::hit)
+                        Action("Mute",Modifier.size(56.dp),Glyph.MUTE) { hit(Key.MUTE) }
+                        Rocker(Modifier.weight(1f), false, ::hit)
+                    }
+                } else if (s.status in listOf(Status.STARTING,Status.WAKE,Status.CONNECTING,Status.PAIR)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else if (s.status == Status.AUTH || s.status == Status.CHANGED || !s.permission) {
+                    Copy("Unlock your phone and open Universal Remote to reconnect.")
+                } else {
+                    Copy("Check that the TV and phone are on the same Wi-Fi.")
+                    Primary("Reconnect") { if (allowed(false)) remote.retry() }
+                }
+                Text("Quick controls", color=c.onSurfaceVariant, fontSize=13.sp)
+            }
+        }
+    }
+    if (s.prefs.lockedPower) PowerQuestion(s,remote) { allowed(true) }
+}

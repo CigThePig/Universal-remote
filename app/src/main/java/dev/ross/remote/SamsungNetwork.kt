@@ -21,6 +21,8 @@ interface Provider {
 
     suspend fun wake(mac: String): WakeReceipt
 
+    suspend fun power(tv: Tv): ReportedPower = ReportedPower.Unknown
+
     suspend fun app(tv: Tv, id: String, method: Method, launch: Boolean): AppResult =
         AppResult(null, AppStatus.UNKNOWN)
 
@@ -334,6 +336,8 @@ internal constructor(
                 }
             }
             .flowOn(Dispatchers.IO)
+
+    override suspend fun power(tv: Tv) = services.power(tv)
 
     override suspend fun wake(mac: String): WakeReceipt =
         withContext(Dispatchers.IO) {

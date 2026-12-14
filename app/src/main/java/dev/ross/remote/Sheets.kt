@@ -31,6 +31,10 @@ fun Sheet(
     val title =
         when (panel) {
             Panel.MORE -> "More controls"
+            Panel.QUICK -> "Quick access"
+            Panel.HELP -> "Connection help"
+            Panel.ADVANCED -> "Advanced"
+            Panel.PREFERENCES -> "Remote & display"
             Panel.CHECKS -> "Compatibility test"
             Panel.LEGACY -> "Unencrypted connection"
             Panel.TEXT -> "Type on TV"
@@ -152,13 +156,27 @@ fun Sheet(
                     }
                     Panel.TEXT -> TextPanel(s, remote)
                     Panel.SETTINGS -> {
-                        Item("Diagnostics", "Connection details and private export") {
-                            show(Panel.DIAGNOSTICS)
+                        if (tv != null && s.saved) {
+                            Eyebrow("Television")
+                            Item(tv.name, "Switch or add TV", Glyph.TV) { remote.devices(); close() }
                         }
-                        if (s.saved)
-                            Item("Compatibility test", "Record what worked on your TV") {
-                                show(Panel.CHECKS)
-                            }
+                        Eyebrow("Personalize")
+                        Item("Quick access", "Lock screen, shortcuts and widget", Glyph.PAD) { show(Panel.QUICK) }
+                        Item("Remote & display", "Theme, gestures and phone buttons", Glyph.SETTINGS) { show(Panel.PREFERENCES) }
+                        Eyebrow("Support")
+                        Item("Connection help", "Pairing and turning on your TV", Glyph.HOME) { show(Panel.HELP) }
+                        Item("Advanced", "Compatibility and diagnostics", Glyph.MORE) { show(Panel.ADVANCED) }
+                    }
+                    Panel.QUICK -> QuickPreferences(s, remote)
+                    Panel.HELP -> {
+                        Eyebrow("TV won’t turn on?")
+                        Copy("Check Settings → General → Network → Expert Settings → Power On with Mobile on the TV. Use the same home Wi-Fi on both devices.")
+                        Eyebrow("Asked to approve again?")
+                        Copy("On some Samsung TVs, open Settings → General → External Device Manager → Device Connection Manager. Set Access Notification to First Time Only. Check Device List for blocked phones. Each phone needs approval.")
+                        Copy("If you lost the remote, try the TV controller or a supported USB keyboard. Menu names vary by model.")
+                        Item("Advanced", "Power options and pairing", Glyph.SETTINGS) { show(Panel.ADVANCED) }
+                    }
+                    Panel.PREFERENCES -> {
                         Eyebrow("Appearance")
                         Choices(Appearance.entries.map { it.name }, p.appearance.name) {
                             remote.options(p.copy(appearance = Appearance.valueOf(it)))
@@ -180,22 +198,15 @@ fun Sheet(
                         Choices(options.map { it.label }, p.shortcut.label) { name ->
                             remote.options(p.copy(shortcut = options.first { it.label == name }))
                         }
+                    }
+                    Panel.ADVANCED -> {
+                        Item("Diagnostics", "Connection details and private export") { show(Panel.DIAGNOSTICS) }
                         if (tv != null && s.saved) {
+                            Item("Power options", "Manual screen and wake controls", Glyph.POWER) { show(Panel.POWER) }
+                            Item("Compatibility test", "Record what worked on your TV") { show(Panel.CHECKS) }
                             WakeSettings(tv, remote)
-                            Item(
-                                "Pair again",
-                                "Clear the saved token and request approval",
-                                Glyph.TV,
-                            ) {
-                                show(Panel.REPAIR)
-                            }
-                            Item("Switch or add TV", tv.name, Glyph.TV) {
-                                remote.devices()
-                                close()
-                            }
-                            TextButton(onClick = { show(Panel.FORGET) }) {
-                                Text("Forget this TV", color = c.error)
-                            }
+                            Item("Pair again", "Request a new approval", Glyph.TV) { show(Panel.REPAIR) }
+                            TextButton(onClick = { show(Panel.FORGET) }) { Text("Forget this TV", color = c.error) }
                         }
                     }
                     Panel.DIAGNOSTICS -> {

@@ -33,6 +33,7 @@ internal val colors
 internal val LocalHaptics = staticCompositionLocalOf { true }
 
 enum class Panel {
+    QUICK, HELP, PREFERENCES, ADVANCED,
     REPAIR,
     MORE,
     MEDIA,
@@ -187,7 +188,7 @@ fun Action(
 }
 
 @Composable
-private fun Pad(diameter: Dp, send: (Command) -> Unit) {
+internal fun Pad(diameter: Dp, send: (Command) -> Unit) {
     val c = colors
     Box(
         Modifier.size(diameter)
@@ -311,7 +312,7 @@ private fun Touchpad(diameter: Dp, sensitivity: Sensitivity, send: (Command) -> 
 }
 
 @Composable
-private fun Rocker(modifier: Modifier, volume: Boolean, hit: (Key) -> Unit) {
+internal fun Rocker(modifier: Modifier, volume: Boolean, hit: (Key) -> Unit) {
     val low = if (volume) Key.VOLDOWN else Key.CHDOWN
     val high = if (volume) Key.VOLUP else Key.CHUP
     Row(

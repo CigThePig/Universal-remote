@@ -70,6 +70,15 @@ internal class LocalServices(
     private fun url(tv: Tv, port: Int, secure: Boolean = false) =
         HttpUrl.Builder().scheme(if (secure) "https" else "http").host(tv.ip).port(port)
 
+    suspend fun power(tv: Tv): ReportedPower {
+        if (!tv.quickEligible()) return ReportedPower.Unknown
+        val url = url(tv, tlsPort, true).addPathSegments("api/v2/").build()
+        val response = exchange(tv, url, Request.Builder())
+        return if (response.status == 200)
+            Samsung.info(tv.ip, response.body)?.takeIf { it.id == tv.id }?.reported ?: ReportedPower.Unknown
+        else ReportedPower.Unknown
+    }
+
     suspend fun app(tv: Tv, id: String, method: Method, launch: Boolean): AppResult {
         require(validAppId(id))
         val endpoint =

@@ -1,0 +1,158 @@
+package dev.ross.remote
+
+import android.app.Application
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.*
+import android.os.Build
+import java.net.Inet4Address
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+class RemoteAppHost : Application() {
+    internal var session: Session? = null
+}
+
+internal val Context.session: Session
+    get() {
+        val app = applicationContext as RemoteAppHost
+        return app.session ?: Session(app).also { app.session = it }
+    }
+
+internal val Context.lockedNow: Boolean
+    get() = getSystemService(KeyguardManager::class.java)!!.let { it.isKeyguardLocked || it.isDeviceLocked }
+
+internal fun Context.localAllowed() = Build.VERSION.SDK_INT < 37 ||
+    checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") == PackageManager.PERMISSION_GRANTED
+
+// Main-thread leases. A notification alone holds neither a socket nor a network callback.
+internal class Session(private val app: Application, injected: RemoteController? = null) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)!!
+
+    private fun route(): WakeRoute {
+        val network = checkNotNull(connectivity.activeNetwork)
+        val caps = checkNotNull(connectivity.getNetworkCapabilities(network))
+        check(
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        )
+        val link =
+            checkNotNull(connectivity.getLinkProperties(network)).linkAddresses.first {
+                it.address is Inet4Address && localAddress(it.address.hostAddress.orEmpty())
+            }
+        return WakeRoute(checkNotNull(link.address.hostAddress), link.prefixLength) { socket ->
+            check(network == connectivity.activeNetwork)
+            network.bindSocket(socket)
+        }
+    }
+
+
+    val remote = injected ?: RemoteController(scope, Vault(app), SamsungNetwork(wakeRoute = ::route))
+    private val surfaces = mutableSetOf<Any>()
+    private var release: Job? = null
+    private var registered = false
+    private var shown = false
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { scope.launch { refresh() } }
+        override fun onLost(network: Network) { scope.launch { refresh() } }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            scope.launch { refresh() }
+        }
+    }
+
+    init {
+        scope.launch {
+            remote.state.map { s ->
+                Triple(if (s.saved && !s.setup && s.tv?.quickEligible() == true) s.tv.id else null,
+                    s.prefs, s.live && s.hasToken)
+            }.distinctUntilChanged().collect { (id, prefs, connected) ->
+                if (id == null || !prefs.notification || !app.localAllowed()) {
+                    QuickAccess.remove(app)
+                    shown = false
+                } else if (connected && !shown && surfaces.any { it is MainActivity }) {
+                    shown = QuickAccess.post(app, id)
+                    if (shown) remote.systemEvent("Shortcuts posted")
+                }
+            }
+        }
+    }
+
+    fun acquire(owner: Any) {
+        release?.cancel()
+        surfaces.add(owner)
+        if (!registered) {
+            connectivity.registerDefaultNetworkCallback(callback)
+            registered = true
+        }
+        refresh()
+        val s = remote.state.value
+        if (owner is MainActivity && !app.lockedNow && s.live && s.prefs.notification &&
+            s.hasToken && s.tv?.quickEligible() == true && !shown) shown = QuickAccess.post(app, s.tv.id)
+    }
+
+    fun refresh() {
+        if (surfaces.isEmpty()) return
+        val full = surfaces.any { it is MainActivity } && !app.lockedNow
+        remote.savedOnly = !full
+        val n = connectivity.activeNetwork
+        val caps = connectivity.getNetworkCapabilities(n)
+        val label = when {
+            caps == null -> "Offline"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "Offline"
+        }
+        val allowed = app.localAllowed()
+        if (!allowed) QuickAccess.remove(app)
+        remote.foreground(allowed, label, n?.networkHandle?.takeIf { label == "Wi-Fi" || label == "Ethernet" })
+    }
+
+    fun release(owner: Any) {
+        surfaces.remove(owner)
+        if (surfaces.isNotEmpty()) { refresh(); return }
+        shown = false
+        release?.cancel()
+        val delayMs = if (owner is MainActivity || owner is CompactActivity) 0L else 650L
+        release = scope.launch {
+            delay(delayMs)
+            if (surfaces.isEmpty()) {
+                remote.background()
+                if (registered) connectivity.unregisterNetworkCallback(callback)
+                registered = false
+            }
+        }
+    }
+
+    suspend fun quick(key: Key, ticket: String?, widget: Boolean) {
+        val before = remote.state.value
+        val tv = before.tv ?: return
+        fun permitted(): Boolean {
+            val s = remote.state.value
+            return !s.setup && s.saved && s.tv?.id == tv.id && s.tv.quickEligible() &&
+                app.localAllowed() && (!app.lockedNow || s.prefs.locked) &&
+                (widget || (s.prefs.notification && QuickAccess.valid(app, tv.id, ticket)))
+        }
+        if (!permitted() || key !in QuickAccess.keys) return
+        val owner = Any()
+        try {
+            acquire(owner)
+            val start = remote.state.value
+            val ready = withTimeoutOrNull(4500) {
+                remote.state.first { it.live || it.status !in listOf(Status.CONNECTING, Status.PAIR) }
+            }
+            if (ready?.live != true || !ready.hasToken || !permitted() ||
+                ready.attempt > start.attempt + (if (start.status == Status.CONNECTING) 1 else 0)) {
+                remote.systemEvent("Shortcut expired or unavailable")
+                if (permitted()) android.widget.Toast.makeText(app,"Open the remote to reconnect",android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            remote.systemEvent(if (widget) "Widget" else "Notification")
+            remote.send(Command.Button(key))
+            delay(350)
+        } finally { release(owner) }
+    }
+}

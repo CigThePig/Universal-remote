@@ -16,6 +16,7 @@ class RemoteUiTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val discover = CompletableDeferred<Unit>()
     private val accept = CompletableDeferred<Unit>()
+    private val launches = mutableListOf<Method>()
     private val sent = mutableListOf<Command>()
     private val sample =
         Tv(
@@ -42,6 +43,11 @@ class RemoteUiTest {
 
             override suspend fun wake(mac: String): WakeReceipt {
                 error("No automatic power actions")
+            }
+
+            override suspend fun app(tv: Tv,id: String,method: Method,launch: Boolean): AppResult {
+                launches.add(method)
+                return AppResult(200,AppStatus.VISIBLE,true)
             }
 
             override fun session(tv: Tv, token: String?, commands: Flow<Command>) = flow {
@@ -155,13 +161,12 @@ class RemoteUiTest {
             shot("08-" + name.lowercase())
             if (name == "Apps") {
                 tap("Netflix")
+                rule.waitForIdle()
+                rule.runOnIdle { Assert.assertEquals(listOf(Method.SECURE), launches) }
+                tap("Manage")
+                tap("Netflix")
                 waitText("Launch app")
                 shot("08-launch-options")
-                tap("Launch app")
-                rule.waitForIdle()
-                rule.runOnIdle {
-                    Assert.assertEquals(1, sent.filterIsInstance<Command.Launch>().size)
-                }
             }
             if (name == "Text") {
                 rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("Test phrase")
@@ -177,10 +182,16 @@ class RemoteUiTest {
             button("Close")
         }
         button("Power")
+        waitText("Turn off the TV?")
         shot("08-power")
-        button("Close")
+        rule.runOnIdle { remote.dismissPower() }
         button("Settings")
         shot("09-settings")
+        tap("Quick access")
+        shot("09-quick")
+        button("Close")
+        button("Settings")
+        tap("Advanced")
         tap("Diagnostics")
         shot("10-diagnostics")
         button("Close")
@@ -193,12 +204,15 @@ class RemoteUiTest {
         }
         shot("11-remote-light")
         button("Settings")
+        tap("Advanced")
         tap("Compatibility test")
         shot("11-checks")
         button("Close")
         rule.runOnIdle { remote.foreground(true, "Offline", null) }
         shot("12-disconnected")
-        button("Power")
+        button("Settings")
+        tap("Advanced")
+        tap("Power options")
         shot("12-wake")
         button("Close")
         rule.runOnIdle {

@@ -45,13 +45,13 @@ jobs:
       - name: Prepare test installation
         run: |
           mkdir package
-          cp app/build/outputs/apk/debug/app-debug.apk package/UniversalRemote-0.1.0-rc2.apk
+          cp app/build/outputs/apk/debug/app-debug.apk package/UniversalRemote-0.1.0-rc3.apk
           cd package
           sha256sum *.apk | tee SHA256SUMS
           echo "$GITHUB_SHA  run $GITHUB_RUN_ID" > revision.txt
       - uses: actions/upload-artifact@v6
         with:
-          name: UniversalRemote-0.1.0-rc2
+          name: UniversalRemote-0.1.0-rc3
           path: package/
       - name: Enable emulator acceleration
         run: |
@@ -66,6 +66,13 @@ jobs:
           profile: pixel_6
           disable-animations: false
           script: bash ci/screens.sh
+      - name: Review emulator contact sheet
+        if: always()
+        run: |
+          if ls screens/420dpi/*.png >/dev/null 2>&1; then
+            python3 -m pip install --quiet Pillow
+            python3 ci/gallery.py
+          fi
       - uses: actions/upload-artifact@v6
         if: always()
         with:

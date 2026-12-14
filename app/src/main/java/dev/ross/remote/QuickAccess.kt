@@ -1,0 +1,118 @@
+package dev.ross.remote
+
+import android.app.*
+import android.appwidget.*
+import android.content.*
+import android.os.Build
+import android.os.SystemClock
+import android.service.quicksettings.TileService
+import android.widget.RemoteViews
+import java.util.UUID
+import kotlinx.coroutines.*
+
+internal object QuickAccess {
+    private const val CHANNEL = "tv_shortcuts"
+    private const val ID = 31
+    private const val WINDOW = 2 * 60 * 60 * 1000L
+    private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    val keys = listOf(Key.VOLDOWN, Key.MUTE, Key.VOLUP)
+
+    private fun prefs(c: Context) = c.getSharedPreferences("access", Context.MODE_PRIVATE)
+
+    fun valid(c: Context, id: String, ticket: String?): Boolean {
+        val data = prefs(c)
+        return ticket != null && ticket == data.getString("ticket", null) &&
+            data.getString("tv", null) == id &&
+            SystemClock.elapsedRealtime() - data.getLong("start", -WINDOW) in 0 until WINDOW
+    }
+
+    fun compact(c: Context, source: String) = Intent(c, CompactActivity::class.java)
+        .setAction(source).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    fun open(c: Context, source: String) =
+        PendingIntent.getActivity(c, 0, compact(c, source), FLAGS)
+
+    fun command(c: Context, key: Key, ticket: String? = null): PendingIntent {
+        val intent = Intent(c, QuickReceiver::class.java)
+            .setAction(if (ticket == null) "widget" else "notification")
+            .putExtra("key", key.name).putExtra("ticket", ticket)
+        return PendingIntent.getBroadcast(c, key.ordinal, intent, FLAGS)
+    }
+
+    fun enabled(c: Context): Boolean {
+        val manager = c.getSystemService(NotificationManager::class.java)!!
+        return manager.areNotificationsEnabled() &&
+            manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    @Suppress("MissingPermission")
+    fun post(c: Context, tv: String): Boolean {
+        val manager = c.getSystemService(NotificationManager::class.java)!!
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "TV shortcuts",
+            NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            })
+        if (!enabled(c)) return false
+        val ticket = UUID.randomUUID().toString()
+        prefs(c).edit().putString("ticket",ticket).putString("tv",tv)
+            .putLong("start",SystemClock.elapsedRealtime()).apply()
+        val b = Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_quick)
+            .setContentTitle("TV remote").setContentText("Tap for controls  ·  Available for 2 hours")
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true)
+            .setShowWhen(false).setTimeoutAfter(WINDOW).setContentIntent(open(c, "notification"))
+            .setCategory(Notification.CATEGORY_SERVICE).setColor(0x006852)
+        keys.zip(listOf("Vol −", "Mute", "Vol +")).forEach { (key, label) ->
+            b.addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_quick),
+                label, command(c, key, ticket)).build())
+        }
+        return try { manager.notify(ID,b.build()); true }
+        catch (_: SecurityException) { remove(c); false }
+    }
+
+    fun remove(c: Context) {
+        if (prefs(c).contains("ticket")) {
+            c.getSystemService(NotificationManager::class.java)!!.cancel(ID)
+            prefs(c).edit().clear().apply()
+        }
+    }
+}
+
+class QuickReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val key = QuickAccess.keys.find { it.name == intent.getStringExtra("key") } ?: return
+        val widget = intent.action == "widget"
+        if (!widget && intent.action != "notification") return
+        val pending = goAsync()
+        val session = context.session
+        session.scope.launch {
+            try { session.quick(key, intent.getStringExtra("ticket"), widget) }
+            finally { pending.finish() }
+        }
+    }
+}
+
+class RemoteTile : TileService() {
+    @Suppress("DEPRECATION")
+    override fun onClick() {
+        super.onClick()
+        if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(QuickAccess.open(this, "tile"))
+        else startActivityAndCollapse(QuickAccess.compact(this, "tile"))
+    }
+}
+
+class RemoteWidget : AppWidgetProvider() {
+    companion object {
+        fun views(c: Context) = RemoteViews(c.packageName, R.layout.quick_widget).apply {
+            setOnClickPendingIntent(R.id.open, QuickAccess.open(c,"widget"))
+            listOf(R.id.down, R.id.mute, R.id.up).zip(QuickAccess.keys).forEach { (id,key) ->
+                setOnClickPendingIntent(id, QuickAccess.command(c,key))
+            }
+        }
+    }
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        manager.updateAppWidget(ids, views(context))
+    }
+}

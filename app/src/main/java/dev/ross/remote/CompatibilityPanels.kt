@@ -34,6 +34,10 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
     var tab by remember { mutableStateOf("On TV") }
     var custom by remember { mutableStateOf("") }
     var alias by remember { mutableStateOf("") }
+    var managing by remember { mutableStateOf(false) }
+    fun open(app: AppLink) {
+        if (managing) { remote.clearAppMessage(); choose(app) } else remote.launchApp(app)
+    }
     var limit by remember { mutableIntStateOf(16) }
     LaunchedEffect(s.live) {
         if (s.live && s.apps == null && !s.requesting) remote.send(Command.Apps)
@@ -42,6 +46,8 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
         remote.send(Command.Button(Key.HOME))
         close()
     }
+    if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (s.appMessage.isNotEmpty()) Hint(s.appMessage)
     if (tv.favorites.isNotEmpty()) {
         Eyebrow("Favorites")
         Row(
@@ -50,7 +56,7 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
         ) {
             tv.favorites.forEach { app ->
                 OutlinedButton(
-                    onClick = { choose(app) },
+                    onClick = { open(app) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(app.name, maxLines = 1)
@@ -58,7 +64,16 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
             }
         }
     }
-    Choices(listOf("On TV", "Catalog", "Add ID"), tab) { tab = it }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Choices(listOf("On TV", "Catalog"), tab) { tab = it } }
+        TextButton(onClick = { managing = !managing; tab="On TV"; remote.clearAppMessage() }) {
+            Text(if (managing) "Done" else "Manage")
+        }
+    }
+    if (managing) {
+        Copy("Pick an app to change launch options or reorder favorites.")
+        TextButton(onClick = { tab = "Add ID" }) { Text("Add by ID") }
+    }
     if (tab == "Add ID") {
         Copy(
             "Enter a Samsung app ID for this TV. Open its launch options to test it or save it as a favorite."
@@ -91,7 +106,7 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
             s.apps?.isEmpty() == true ->
                 Copy("The TV returned an empty list. Try Catalog or Smart Hub.")
             s.requesting -> Copy("Requesting the TV’s app list…")
-            else -> Copy("Choose an app for launch options. Star up to six shortcuts.")
+            else -> Copy("Tap to open. Star up to six favorites.")
         }
     }
     val list = if (tab == "Catalog") catalog else installed
@@ -104,7 +119,7 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                Modifier.weight(1f).clickable { choose(app) }.padding(12.dp),
+                Modifier.weight(1f).clickable { open(app) }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -152,7 +167,7 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
 @Composable
 fun LaunchOptions(app: AppLink, s: State, remote: RemoteController, back: () -> Unit) {
     val tv = s.tv ?: return
-    var method by remember { mutableStateOf(if (app.deep) Method.DEEP else Method.NATIVE) }
+    var method by remember { mutableStateOf(tv.preferred(app)) }
     val favorite = tv.favorites.any { it.id == app.id }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Action("Apps list", icon = Glyph.LEFT, click = back)
@@ -215,7 +230,11 @@ fun LaunchOptions(app: AppLink, s: State, remote: RemoteController, back: () -> 
         ) {
             Text("Check state only")
         }
-    Copy("One launch per tap. A running app may still be in the background.")
+    OutlinedButton(onClick = { remote.rememberRoute(app,method); back() }) {
+        Text("Use this method for this app")
+    }
+    if (tv.routes.containsKey(app.id)) TextButton(onClick = { remote.rememberRoute(app,null); back() }) { Text("Restore automatic choice") }
+    Copy("Only save a method if you saw the app open on your TV.")
 }
 
 @Composable
@@ -253,7 +272,7 @@ fun TextPanel(s: State, remote: RemoteController) {
     Option("Finish TV input after sending", finish) { finish = it }
     Copy(
         if (finish) "Ends the TV input session. Use Enter separately if needed."
-        else "Sends the text only, as in RC1."
+        else "Sends text without closing the TV keyboard."
     )
     Primary("Send text", value.isNotEmpty() && s.live) {
         remote.send(Command.Type(value, finish))
