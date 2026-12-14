@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -24,6 +24,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
       - run: ./gradlew testDebugUnitTest lintDebug --continue
+      - name: Test and lint totals
+        if: always()
+        run: |
+          grep -A1 'class="counter"' app/build/reports/tests/testDebugUnitTest/index.html || true
+          grep -E 'Warning:|errors, ' app/build/reports/lint-results-debug.txt || true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -41,12 +46,24 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v5
       - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
-      - run: ./gradlew assembleDebug assembleDebugAndroidTest
-      - name: Prepare test installation
+      - run: ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease
+      - name: Sign and verify consumer test build
         run: |
           mkdir package
-          cp app/build/outputs/apk/debug/app-debug.apk package/UniversalRemote-0.1.0-rc3.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="package/UniversalRemote-0.1.0-rc3.apk"
+          "$tools/apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > /tmp/badging
+          grep -E "^package:|sdkVersion|targetSdkVersion|uses-permission:" /tmp/badging
+          grep -q "name='dev.ross.remote' versionCode='3' versionName='0.1.0-rc3'" /tmp/badging
+          ! grep -q 'application-debuggable' /tmp/badging || exit 1
+          unzip -p "$apk" 'classes*.dex' | strings > /tmp/code
+          grep -F "${GITHUB_SHA:0:12}" /tmp/code
+          grep -F 'CompactActivity;' /tmp/code | head -3
+          rm -f package/*.idsig
           cd package
+          stat -c '%s bytes' *.apk
           sha256sum *.apk | tee SHA256SUMS
           echo "$GITHUB_SHA  run $GITHUB_RUN_ID" > revision.txt
       - uses: actions/upload-artifact@v6

@@ -13,8 +13,8 @@ for folder in sorted(Path("screens").glob("*dpi")):
         shot.thumbnail((150,334))
         gallery.paste(shot,(i%5*154,i//5*338))
     gallery.save(folder/"overview.jpg",quality=90)
-    if folder.name == "420dpi":
+    if folder.name in ("420dpi","480dpi"):
         gallery.save("/tmp/check.jpg",quality=68)
         data=base64.b64encode(Path("/tmp/check.jpg").read_bytes()).decode()
         for start in range(0,len(data),3000):
-            print("REVIEWFRAME "+data[start:start+3000])
+            print("REVIEWFRAME"+folder.name+" "+data[start:start+3000])

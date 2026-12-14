@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 adb shell getprop ro.build.version.sdk
+adb install -r package/UniversalRemote-0.1.0-rc3.apk
+adb shell am start -W -n dev.ross.remote/.MainActivity | tee screens-startup.txt
+sleep 2
+adb shell dumpsys meminfo dev.ross.remote | grep 'TOTAL PSS' || true
+adb shell am force-stop dev.ross.remote
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 for density in 420 480; do
@@ -14,10 +19,10 @@ for density in 420 480; do
   adb shell wm size | tee "$dest/display.txt"
   adb shell wm density | tee -a "$dest/display.txt"
   if [[ "$density" == 420 ]]; then
-    adb shell screenrecord --time-limit 75 --bit-rate 2200000 /sdcard/remote.mp4 &
+    adb shell screenrecord --time-limit 130 --bit-rate 2200000 /sdcard/remote.mp4 &
     recorder=$!
   fi
-  adb shell am instrument -w dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee "$dest/run.txt"
+  adb shell am instrument -w -e class dev.ross.remote.RemoteUiTest dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee "$dest/run.txt"
   adb pull /sdcard/Android/data/dev.ross.remote/files/screens/. "$dest/" || true
   if [[ "$density" == 420 ]]; then
     adb shell 'pkill -INT -x screenrecord' || true
@@ -26,3 +31,15 @@ for density in 420 480; do
   fi
   grep -q 'OK (2 tests)' "$dest/run.txt"
 done
+
+# This PIN belongs only to the ephemeral CI emulator, which is discarded after this job.
+if [[ "${GITHUB_ACTIONS:-}" == true && "$(adb shell getprop ro.product.model | tr -d '\r')" != "" && "$(adb get-serialno)" == emulator-* ]]; then
+  adb shell pm grant dev.ross.remote android.permission.POST_NOTIFICATIONS
+  adb shell locksettings set-pin 4286
+  adb shell am instrument -w -e secureEmulator yes -e class dev.ross.remote.QuickAndroidTest dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee screens/secure.txt
+  adb pull /sdcard/Android/data/dev.ross.remote/files/screens/. screens/480dpi/ || true
+  grep -q 'OK (1 test)' screens/secure.txt
+else
+  echo 'Expected a disposable CI emulator' >&2
+  exit 1
+fi

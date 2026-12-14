@@ -36,7 +36,8 @@ internal object QuickAccess {
         val intent = Intent(c, QuickReceiver::class.java)
             .setAction(if (ticket == null) "widget" else "notification")
             .putExtra("key", key.name).putExtra("ticket", ticket)
-        return PendingIntent.getBroadcast(c, key.ordinal, intent, FLAGS)
+        return PendingIntent.getBroadcast(c, key.ordinal, intent,
+            if (ticket == null) FLAGS else PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
     fun enabled(c: Context): Boolean {
@@ -62,10 +63,12 @@ internal object QuickAccess {
             .setContentTitle("TV remote").setContentText("Tap for controls  ·  Available for 2 hours")
             .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true)
             .setShowWhen(false).setTimeoutAfter(WINDOW).setContentIntent(open(c, "notification"))
-            .setCategory(Notification.CATEGORY_SERVICE).setColor(0x006852)
+            .setCategory(Notification.CATEGORY_SERVICE).setColor(0xff006852.toInt())
         keys.zip(listOf("Vol −", "Mute", "Vol +")).forEach { (key, label) ->
             b.addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_quick),
-                label, command(c, key, ticket)).build())
+                label, command(c, key, ticket)).apply {
+                    if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(!c.session.remote.state.value.prefs.locked)
+                }.build())
         }
         return try { manager.notify(ID,b.build()); true }
         catch (_: SecurityException) { remove(c); false }
@@ -94,7 +97,9 @@ class QuickReceiver : BroadcastReceiver() {
 }
 
 class RemoteTile : TileService() {
+    // The PendingIntent overload was added in API 34. The old call only runs on 26–33.
     @Suppress("DEPRECATION")
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
         if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(QuickAccess.open(this, "tile"))

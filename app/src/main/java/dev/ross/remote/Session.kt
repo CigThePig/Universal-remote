@@ -55,6 +55,7 @@ internal class Session(private val app: Application, injected: RemoteController?
     private var release: Job? = null
     private var registered = false
     private var shown = false
+    private var lockedMode = false
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { scope.launch { refresh() } }
         override fun onLost(network: Network) { scope.launch { refresh() } }
@@ -69,6 +70,10 @@ internal class Session(private val app: Application, injected: RemoteController?
                 Triple(if (s.saved && !s.setup && s.tv?.quickEligible() == true) s.tv.id else null,
                     s.prefs, s.live && s.hasToken)
             }.distinctUntilChanged().collect { (id, prefs, connected) ->
+                if (lockedMode != prefs.locked) {
+                    lockedMode = prefs.locked
+                    if (surfaces.any { it is MainActivity }) shown = false
+                }
                 if (id == null || !prefs.notification || !app.localAllowed()) {
                     QuickAccess.remove(app)
                     shown = false
@@ -132,7 +137,7 @@ internal class Session(private val app: Application, injected: RemoteController?
         val tv = before.tv ?: return
         fun permitted(): Boolean {
             val s = remote.state.value
-            return !s.setup && s.saved && s.tv?.id == tv.id && s.tv.quickEligible() &&
+            return !s.setup && s.saved && s.tv?.id == tv.id && s.tv?.quickEligible() == true &&
                 app.localAllowed() && (!app.lockedNow || s.prefs.locked) &&
                 (widget || (s.prefs.notification && QuickAccess.valid(app, tv.id, ticket)))
         }
@@ -145,7 +150,7 @@ internal class Session(private val app: Application, injected: RemoteController?
                 remote.state.first { it.live || it.status !in listOf(Status.CONNECTING, Status.PAIR) }
             }
             if (ready?.live != true || !ready.hasToken || !permitted() ||
-                ready.attempt > start.attempt + (if (start.status == Status.CONNECTING) 1 else 0)) {
+                ready.attempt != start.attempt) {
                 remote.systemEvent("Shortcut expired or unavailable")
                 if (permitted()) android.widget.Toast.makeText(app,"Open the remote to reconnect",android.widget.Toast.LENGTH_SHORT).show()
                 return

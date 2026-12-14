@@ -560,6 +560,7 @@ class RemoteController(
             s.copy(
                 tv = target,
                 status = if (wake) Status.WAKE else Status.CONNECTING,
+                attempt = s.attempt + 1,
                 setup = false,
                 problem = "",
                 allowPlain = false,
@@ -619,7 +620,7 @@ class RemoteController(
                 var searched = false
                 var since = System.nanoTime()
                 while (isActive) {
-                    s = s.copy(attempt = s.attempt + 1)
+                    if (attempts > 0) s = s.copy(attempt = s.attempt + 1)
                     val channel = Channel<Command>(8)
                     queue = channel
                     var failure = Failure.CLOSED

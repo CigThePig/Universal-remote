@@ -26,6 +26,7 @@ class ControllerTest {
     private val store = Memory()
     private val opens = mutableListOf<Pair<String, String?>>()
     private val calls = mutableListOf<Pair<String, Command>>()
+    private var powerReport = ReportedPower.Unknown
     private var outage = false
     private var expired = false
     private var wakeCount = 0
@@ -34,6 +35,7 @@ class ControllerTest {
     private var shutdown = false
     private val fake =
         object : Provider {
+            override suspend fun power(tv: Tv) = powerReport
             override fun scan() = flowOf(other, moved)
 
             override suspend fun identify(ip: String) = moved
@@ -330,5 +332,75 @@ class ControllerTest {
         remote.send(Command.Button(Key.D4))
         runCurrent()
         assertTrue(remote.state.value.history.last().endsWith("Number key queued"))
+    }
+
+    @Test fun powerRequiresFreshEvidenceAndRejectsDoubleTaps() = runTest {
+        val remote = start()
+        powerReport = ReportedPower.On
+        remote.power()
+        remote.power()
+        runCurrent()
+        assertEquals(listOf(tv.id to Command.Button(Key.POWER)), calls)
+        assertTrue(remote.state.value.recentPowerOff)
+        assertEquals(PowerAction.SCREEN, powerChoice(remote.state.value))
+    }
+
+    @Test fun unknownDisplayNeedsIntentAndStaleMetadataCannotSwitchOff() = runTest {
+        val remote = start()
+        remote.select(tv.copy(reported = ReportedPower.On))
+        runCurrent()
+        remote.power()
+        runCurrent()
+        assertTrue(remote.state.value.confirmPower)
+        assertTrue(calls.isEmpty())
+        remote.background()
+        assertFalse(remote.state.value.confirmPower)
+    }
+
+    @Test fun externalStandbyUsesOnlyScreenOn() = runTest {
+        val remote = start()
+        powerReport = ReportedPower.Standby
+        remote.power()
+        runCurrent()
+        assertEquals(listOf(tv.id to Command.Button(Key.POWERON)), calls)
+        assertEquals(PowerAction.WAIT, powerChoice(remote.state.value))
+    }
+
+    @Test fun disconnectedAndNoNetworkAreDifferent() = runTest {
+        val remote = start()
+        val s = remote.state.value
+        assertEquals(PowerAction.WAKE,powerChoice(s.copy(status=Status.UNREACHABLE)))
+        assertEquals(PowerAction.HELP,powerChoice(s.copy(status=Status.CHANGED)))
+        assertEquals(PowerAction.HELP,powerChoice(s.copy(network="Offline")))
+        assertEquals(PowerAction.WAIT,powerChoice(s.copy(status=Status.STARTING)))
+    }
+
+    @Test fun routeOverridesBelongToOneTvAndOneId() = runTest {
+        val remote = start()
+        val target = tv.copy(pin="pin", model="UN55NU7100FXZA")
+        val app = catalog.first()
+        assertEquals(Method.SECURE,target.preferred(app))
+        assertEquals(Method.DEEP,tv.copy(pin="pin").preferred(app))
+        assertEquals(Method.DEEP,target.copy(plain=true).preferred(app))
+        remote.rememberRoute(app, Method.NATIVE)
+        remote.options(Preferences(locked=true,notification=true))
+        val profiles = Profiles.decode(store.profiles.encode())
+        assertEquals(store.profiles,profiles)
+        val saved=profiles.TVs.first()
+        assertEquals(Method.NATIVE,saved.preferred(app))
+        assertEquals(Method.DEEP,saved.preferred(catalog[1]))
+        assertTrue(other.routes.isEmpty())
+        remote.rememberRoute(app,null)
+        assertTrue(remote.state.value.tv!!.routes.isEmpty())
+    }
+
+    @Test fun quickSurfaceNeverStartsFirstPairing() = runTest {
+        store.profiles=Profiles(listOf(tv.copy(pin="pin")))
+        val remote = RemoteController(backgroundScope,store,fake)
+        remote.savedOnly=true
+        remote.foreground(true,"Wi-Fi",1L)
+        runCurrent()
+        assertTrue(opens.isEmpty())
+        assertEquals(Status.AUTH,remote.state.value.status)
     }
 }
