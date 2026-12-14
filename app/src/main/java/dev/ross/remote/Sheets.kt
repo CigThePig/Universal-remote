@@ -5,7 +5,6 @@ import android.os.Build
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,12 +27,14 @@ fun Sheet(
     val p = s.prefs
     val c = colors
     fun hit(key: Key) = remote.send(Command.Button(key))
+    var selected by remember(panel, tv?.id) { mutableStateOf<AppLink?>(null) }
     val title =
         when (panel) {
             Panel.MORE -> "More controls"
             Panel.CHECKS -> "Compatibility test"
             Panel.LEGACY -> "Unencrypted connection"
             Panel.TEXT -> "Type on TV"
+            Panel.REPAIR -> "Pair again?"
             Panel.FORGET -> "Forget this TV?"
             else -> panel.name.lowercase().replaceFirstChar(Char::uppercase)
         }
@@ -42,7 +43,7 @@ fun Sheet(
             Box(Modifier.weight(1f)) { Title(title) }
             Action("Close", icon = Glyph.CLOSE, background = Color.Transparent, click = close)
         }
-        key(panel) {
+        key(panel, selected) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -55,33 +56,16 @@ fun Sheet(
                     }
                 }
                 when (panel) {
-                    Panel.POWER ->
-                        when {
-                            s.live -> {
-                                Copy(
-                                    "Send the power button to ${tv?.name}? On some models this can switch to Art Mode."
-                                )
-                                Primary("Send power") {
-                                    hit(Key.POWER)
-                                    close()
-                                }
-                            }
-                            tv?.mac.isNullOrEmpty() -> {
-                                Copy(
-                                    "Add the TV’s network address in Settings before trying Wake-on-LAN."
-                                )
-                                Item("Settings") { show(Panel.SETTINGS) }
-                            }
-                            else -> {
-                                Copy(
-                                    "Enable Power On with Mobile in the TV’s network settings if available. Standby support varies by connection and model."
-                                )
-                                Primary("Send wake packet") {
-                                    remote.retry(wake = true)
-                                    close()
-                                }
-                            }
+                    Panel.POWER -> PowerPanel(s, remote, close) { show(Panel.SETTINGS) }
+                    Panel.REPAIR -> {
+                        Copy(
+                            "You’ll need to approve Universal Remote again on the TV. Keep the original remote nearby. Your favorites and certificate check are preserved."
+                        )
+                        Primary("Request approval", s.saved && s.status != Status.CHANGED) {
+                            remote.retry(reset = true)
+                            close()
                         }
+                    }
                     Panel.FORGET -> {
                         Copy(
                             "This removes ${tv?.name}, its pairing and the saved test results from this phone."
@@ -149,7 +133,7 @@ fun Sheet(
                         Buttons(listOf(Key.RED, Key.GREEN, Key.YELLOW, Key.BLUE), 4, ::hit)
                         Eyebrow("Direct input")
                         Buttons(
-                            listOf(Key.HDMI, Key.HDMI1, Key.HDMI2, Key.HDMI3, Key.HDMI4),
+                            listOf(Key.HDMI, Key.HDMI1, Key.HDMI2, Key.HDMI3, Key.HDMI4, Key.TV),
                             3,
                             ::hit,
                         )
@@ -158,56 +142,15 @@ fun Sheet(
                         )
                     }
                     Panel.APPS -> {
-                        LaunchedEffect(s.live) {
-                            if (s.live && s.apps == null && !s.requesting) remote.send(Command.Apps)
-                        }
-                        if (tv != null && tv.favorites.isNotEmpty()) {
-                            Eyebrow("Favorites")
-                            tv.favorites.forEach { AppRow(it, true, remote, close) }
-                        }
-                        Eyebrow("From your TV")
-                        if (s.requesting) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        else if (s.apps.isNullOrEmpty()) {
-                            Copy("No app list returned. Some TVs only let you open apps from Home.")
-                            Primary("Open Home", s.live) {
-                                hit(Key.HOME)
-                                close()
+                        val app = selected
+                        if (app == null)
+                            Launcher(s, remote, close) {
+                                remote.clearAppMessage()
+                                selected = it
                             }
-                        } else {
-                            Copy("Tap a star to keep up to six shortcuts.")
-                            s.apps
-                                .filter { a -> tv?.favorites?.none { it.id == a.id } != false }
-                                .forEach { AppRow(it, false, remote, close) }
-                        }
-                        OutlinedButton(
-                            onClick = { remote.send(Command.Apps) },
-                            enabled = s.live && !s.requesting,
-                        ) {
-                            Text("Refresh apps")
-                        }
+                        else LaunchOptions(app, s, remote) { selected = null }
                     }
-                    Panel.TEXT -> {
-                        var text by remember { mutableStateOf("") }
-                        Copy(
-                            if (s.ime) "The TV reported a keyboard. Keep the field selected."
-                            else
-                                "Select a search field on the TV first. Some apps ignore remote text."
-                        )
-                        Copy("Avoid passwords or personal information.")
-                        OutlinedTextField(
-                            text,
-                            { text = it.take(300) },
-                            Modifier.fillMaxWidth(),
-                            label = { Text("Text to send") },
-                            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                            maxLines = 4,
-                        )
-                        Primary("Send text", text.isNotEmpty() && s.live) {
-                            remote.send(Command.Type(text))
-                            text = ""
-                            close()
-                        }
-                    }
+                    Panel.TEXT -> TextPanel(s, remote)
                     Panel.SETTINGS -> {
                         Item("Diagnostics", "Connection details and private export") {
                             show(Panel.DIAGNOSTICS)
@@ -227,31 +170,25 @@ fun Sheet(
                             remote.options(p.copy(volumeKeys = it))
                         }
                         Copy("Volume keys work only while this app is in front and connected.")
+                        Eyebrow("Swipe sensitivity")
+                        Choices(Sensitivity.entries.map { it.name }, p.sensitivity.name) {
+                            remote.options(p.copy(sensitivity = Sensitivity.valueOf(it)))
+                        }
+                        Copy("Swipes send arrow presses. Fast needs less movement per step.")
                         Eyebrow("Quick button")
                         val options = listOf(Key.SOURCE, Key.GUIDE, Key.EXIT, Key.INFO)
                         Choices(options.map { it.label }, p.shortcut.label) { name ->
                             remote.options(p.copy(shortcut = options.first { it.label == name }))
                         }
                         if (tv != null && s.saved) {
-                            Eyebrow("Wake-on-LAN")
-                            Copy(
-                                "Use the MAC for the TV’s active Wi-Fi or wired connection. Check Power On with Mobile on the TV."
-                            )
-                            var value by remember(tv.mac) { mutableStateOf(tv.mac) }
-                            OutlinedTextField(
-                                value,
-                                { value = it.take(17) },
-                                label = { Text("TV MAC address") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            if (value != tv.mac)
-                                Primary(
-                                    "Save address",
-                                    value.isBlank() || normalizeMac(value).isNotEmpty(),
-                                ) {
-                                    remote.mac(value)
-                                }
+                            WakeSettings(tv, remote)
+                            Item(
+                                "Pair again",
+                                "Clear the saved token and request approval",
+                                Glyph.TV,
+                            ) {
+                                show(Panel.REPAIR)
+                            }
                             Item("Switch or add TV", tv.name, Glyph.TV) {
                                 remote.devices()
                                 close()
@@ -279,8 +216,10 @@ fun Sheet(
                                 "Token support" to tv?.tokenSupport?.toString(),
                                 "Connect time" to s.timing?.let { "$it ms" },
                                 "Wake MAC" to tv?.mac,
+                                "TV network" to tv?.networkType,
+                                "Last TV power field" to tv?.reported?.name,
                                 "Apps returned" to s.apps?.size?.toString(),
-                                "TV keyboard" to if (s.ime) "Seen" else "Unknown",
+                                "TV keyboard" to if (s.ime) "Active" else "Not reported",
                                 "Build" to "$version · $revision",
                                 "Android" to os,
                             )
@@ -304,6 +243,7 @@ fun Sheet(
                                 )
                             }
                         }
+                        if (s.saved) Details(s, remote)
                         Eyebrow("Recent events")
                         Copy(
                             "Queued means accepted by the phone’s socket. Confirm the effect on your TV."
@@ -323,14 +263,19 @@ fun Sheet(
                                 "Try Home, then Back.",
                                 "Try channel up and down with live TV.",
                                 "Play or pause a video.",
-                                "Choose a TV app from Apps.",
-                                "Send a word to a TV search box.",
+                                "Open Smart Hub from Apps.",
+                                "Launch one TV app directly.",
+                                "Send a word to Samsung Internet.",
+                                "Try a streaming app search field.",
                                 "Leave the app and reopen it.",
                                 "Use Power when ready.",
                                 "Use Wake TV and wait for reconnection.",
                             )
                         val results = tv?.results.orEmpty()
-                        val done = results.values.count { it != "Untested" }
+                        val done =
+                            checks.count {
+                                results[it] in listOf("Passed", "Failed", "Unsupported")
+                            }
                         LinearProgressIndicator(
                             progress = { done / checks.size.toFloat() },
                             modifier = Modifier.fillMaxWidth(),
@@ -376,31 +321,7 @@ fun Sheet(
 }
 
 @Composable
-private fun AppRow(app: AppLink, favorite: Boolean, remote: RemoteController, close: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            app.name,
-            Modifier.weight(1f)
-                .clickable {
-                    remote.send(Command.Launch(app))
-                    close()
-                }
-                .padding(vertical = 16.dp),
-            fontWeight = FontWeight.Medium,
-        )
-        Action(
-            if (favorite) "Remove ${app.name}" else "Favorite ${app.name}",
-            icon = Glyph.STAR,
-            tint = if (favorite) colors.primary else colors.outline,
-            background = Color.Transparent,
-        ) {
-            remote.favorite(app)
-        }
-    }
-}
-
-@Composable
-private fun Option(label: String, value: Boolean, update: (Boolean) -> Unit) {
+fun Option(label: String, value: Boolean, update: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Switch(checked = value, onCheckedChange = update)
@@ -408,7 +329,7 @@ private fun Option(label: String, value: Boolean, update: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Choices(labels: List<String>, value: String, select: (String) -> Unit) {
+fun Choices(labels: List<String>, value: String, select: (String) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         labels.forEach { label ->
             Action(

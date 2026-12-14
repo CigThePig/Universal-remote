@@ -18,7 +18,17 @@ class RemoteUiTest {
     private val accept = CompletableDeferred<Unit>()
     private val sent = mutableListOf<Command>()
     private val sample =
-        Tv("192.168.1.42", "sample", "Living Room", "QN55Q80", "", "20:11:22:33:44:55", true)
+        Tv(
+            "192.168.1.42",
+            "sample",
+            "Living Room",
+            "UN55NU7100",
+            "",
+            "20:11:22:33:44:55",
+            true,
+            networkType = "Wi-Fi",
+            wifiMac = "20:11:22:33:44:55",
+        )
     private val second = Tv("192.168.1.49", "other", "Bedroom", "UE43")
     private val fake =
         object : Provider {
@@ -30,7 +40,7 @@ class RemoteUiTest {
 
             override suspend fun identify(ip: String) = sample
 
-            override suspend fun wake(mac: String) {
+            override suspend fun wake(mac: String): WakeReceipt {
                 error("No automatic power actions")
             }
 
@@ -56,7 +66,10 @@ class RemoteUiTest {
                                             "Prime Video",
                                             "YouTube",
                                         )
-                                        .map { title -> AppLink(title, title) }
+                                        .map { title ->
+                                            catalog.find { it.name == title }
+                                                ?: AppLink("example", title)
+                                        }
                                 )
                             )
                         )
@@ -91,6 +104,12 @@ class RemoteUiTest {
 
     @Test
     fun remoteWalkthrough() {
+        if (android.os.Build.VERSION.SDK_INT >= 37) {
+            val allowed =
+                inst.targetContext.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            waitText(if (allowed) "Find TVs" else "Allow access & search")
+        }
         shot("01-launch")
         val prefs =
             object : Store {
@@ -127,15 +146,39 @@ class RemoteUiTest {
         button("More")
         shot("07-more")
         button("Close")
-        for (name in listOf("Media", "Keypad", "Text", "Apps")) {
+        for (name in listOf("Apps", "Text", "Media", "Keypad")) {
             tap(name)
             if (name == "Apps") {
-                shot("08-apps-request")
+                rule.waitForIdle()
                 waitText("YouTube")
             }
             shot("08-" + name.lowercase())
+            if (name == "Apps") {
+                tap("Netflix")
+                waitText("Launch app")
+                shot("08-launch-options")
+                tap("Launch app")
+                rule.waitForIdle()
+                rule.runOnIdle {
+                    Assert.assertEquals(1, sent.filterIsInstance<Command.Launch>().size)
+                }
+            }
+            if (name == "Text") {
+                rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("Test phrase")
+                tap("Send text")
+                rule.waitForIdle()
+                rule.runOnIdle {
+                    Assert.assertTrue(sent.filterIsInstance<Command.Type>().single().finish)
+                    Assert.assertFalse(
+                        remote.state.value.report("2", "17", "test").contains("Test phrase")
+                    )
+                }
+            }
             button("Close")
         }
+        button("Power")
+        shot("08-power")
+        button("Close")
         button("Settings")
         shot("09-settings")
         tap("Diagnostics")
@@ -155,6 +198,9 @@ class RemoteUiTest {
         button("Close")
         rule.runOnIdle { remote.foreground(true, "Offline", null) }
         shot("12-disconnected")
+        button("Power")
+        shot("12-wake")
+        button("Close")
         rule.runOnIdle {
             remote.foreground(true, "Wi-Fi", 2L)
             remote.select(second)

@@ -33,6 +33,7 @@ internal val colors
 internal val LocalHaptics = staticCompositionLocalOf { true }
 
 enum class Panel {
+    REPAIR,
     MORE,
     MEDIA,
     KEYPAD,
@@ -258,7 +259,7 @@ private fun Pad(diameter: Dp, send: (Command) -> Unit) {
 }
 
 @Composable
-private fun Touchpad(diameter: Dp, send: (Command) -> Unit) {
+private fun Touchpad(diameter: Dp, sensitivity: Sensitivity, send: (Command) -> Unit) {
     val c = colors
     val haptic = LocalHapticFeedback.current
     val vibrate = LocalHaptics.current
@@ -273,12 +274,12 @@ private fun Touchpad(diameter: Dp, send: (Command) -> Unit) {
             .clip(RoundedCornerShape(42.dp))
             .background(c.surfaceVariant)
             .clickable(onClickLabel = "Select") { hit(Key.ENTER) }
-            .pointerInput(vibrate) {
+            .pointerInput(vibrate, sensitivity) {
                 var d = Offset.Zero
                 detectDragGestures(onDragStart = { d = Offset.Zero }) { change, delta ->
                     change.consume()
                     d += delta
-                    if (d.getDistance() >= 36.dp.toPx()) {
+                    if (d.getDistance() >= sensitivity.distance.dp.toPx()) {
                         hit(
                             if (abs(d.x) > abs(d.y)) {
                                 if (d.x > 0) Key.RIGHT else Key.LEFT
@@ -388,7 +389,8 @@ fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
                     key(Key.MENU)
                 }
             }
-            if (prefs.touch) Touchpad(diameter, remote::send) else Pad(diameter, remote::send)
+            if (prefs.touch) Touchpad(diameter, prefs.sensitivity, remote::send)
+            else Pad(diameter, remote::send)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Action("Back", Modifier.weight(1f).height(58.dp), Glyph.RETURN) { key(Key.RETURN) }
                 Action(

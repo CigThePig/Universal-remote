@@ -50,7 +50,9 @@ enum class Key(val label: String, val wire: String = "", val repeat: Boolean = f
     D6("6", "6"),
     D7("7", "7"),
     D8("8", "8"),
-    D9("9", "9");
+    D9("9", "9"),
+    TV("Live TV"),
+    POWERON("Screen on");
 
     val code
         get() = "KEY_" + wire.ifEmpty { name }
@@ -68,6 +70,12 @@ data class Tv(
     val plain: Boolean = false,
     val favorites: List<AppLink> = emptyList(),
     val results: Map<String, String> = emptyMap(),
+    val networkType: String = "",
+    val wifiMac: String = "",
+    val wiredMac: String = "",
+    val manualMac: Boolean = false,
+    val evidence: Set<Feature> = emptySet(),
+    val reported: ReportedPower = ReportedPower.Unknown,
 )
 
 data class AppLink(val id: String, val name: String, val deep: Boolean = true)
@@ -79,7 +87,9 @@ sealed interface Command {
 
     data class Launch(val app: AppLink) : Command
 
-    class Type(val text: String) : Command
+    class Type(val text: String, val finish: Boolean = true) : Command
+
+    data object Finish : Command
 }
 
 sealed interface Event {
@@ -94,6 +104,10 @@ sealed interface Event {
     data object Invalid : Event
 
     data object TextField : Event
+
+    data object TextClosed : Event
+
+    data class LaunchReply(val code: Int?) : Event
 
     data class Apps(val items: List<AppLink>) : Event
 }
@@ -112,13 +126,19 @@ fun localAddress(ip: String): Boolean {
 }
 
 fun normalizeMac(value: String): String {
-    val s = value.replace(":", "").replace("-", "").uppercase()
-    if (!Regex("[0-9A-F]{12}").matches(s) || s == "000000000000" || s.take(2).toInt(16) % 2 != 0)
+    val raw = value.trim().uppercase()
+    if (
+        !(Regex("[0-9A-F]{12}").matches(raw) ||
+            Regex("[0-9A-F]{2}([:-])[0-9A-F]{2}(?:\\1[0-9A-F]{2}){4}").matches(raw))
+    )
         return ""
+    val s = raw.replace(":", "").replace("-", "")
+    if (s == "000000000000" || s.take(2).toInt(16) % 2 != 0) return ""
     return s.chunked(2).joinToString(":")
 }
 
 fun magicPacket(mac: String): ByteArray {
+    require(normalizeMac(mac).isNotEmpty())
     val bytes = normalizeMac(mac).split(":").map { it.toInt(16).toByte() }
     return ByteArray(102) { if (it < 6) (-1).toByte() else bytes[it % 6] }
 }
@@ -148,7 +168,34 @@ object Samsung {
                             (d.has("TokenAuthSupport") || d.field("OS") == "Tizen"))
                 )
                     return null
-                val mac = normalizeMac(d.field("wifiMac")).ifEmpty { normalizeMac(d.field("mac")) }
+                val wifi = normalizeMac(d.field("wifiMac"))
+                val wired =
+                    normalizeMac(d.field("ethernetMac")).ifEmpty {
+                        normalizeMac(d.field("wiredMac"))
+                    }
+                val generic = normalizeMac(d.field("mac"))
+                val kind =
+                    when (d.field("networkType").lowercase()) {
+                        "wired",
+                        "ethernet" -> "Ethernet"
+                        "wireless",
+                        "wifi",
+                        "wi-fi" -> "Wi-Fi"
+                        else -> ""
+                    }
+                val mac =
+                    when (kind) {
+                        "Ethernet" -> wired.ifEmpty { generic }
+                        "Wi-Fi" -> wifi.ifEmpty { generic }
+                        else -> generic.ifEmpty { wifi.ifEmpty { wired } }
+                    }
+                val power =
+                    when (d.field("PowerState").lowercase()) {
+                        "on" -> ReportedPower.On
+                        "standby" -> ReportedPower.Standby
+                        "off" -> ReportedPower.Off
+                        else -> ReportedPower.Unknown
+                    }
                 val id =
                     d.field("duid")
                         .ifEmpty { root.field("id") }
@@ -164,13 +211,18 @@ object Samsung {
                     d.field("firmwareVersion").ifEmpty { d.field("firmware") },
                     mac,
                     d.field("TokenAuthSupport").lowercase().toBooleanStrictOrNull(),
+                    networkType = kind,
+                    wifiMac = wifi,
+                    wiredMac = wired,
+                    reported = power,
                 )
             }
             .getOrNull()
 
     fun frame(command: Command, release: Boolean = false): String {
         val params = JSONObject()
-        val remote = command is Command.Button || command is Command.Type
+        val remote =
+            command is Command.Button || command is Command.Type || command == Command.Finish
         when (command) {
             is Command.Button ->
                 params
@@ -190,6 +242,7 @@ object Samsung {
                     .put("Cmd", encoded(command.text))
                     .put("DataOfCmd", "base64")
                     .put("TypeOfRemote", "SendInputString")
+            Command.Finish -> params.put("TypeOfRemote", "SendInputEnd")
             Command.Apps -> params.put("event", "ed.installedApp.get").put("to", "host")
             is Command.Launch ->
                 params
@@ -226,6 +279,8 @@ object Samsung {
                 "ms.channel.timeOut" -> Event.Denied
                 "ms.error" -> Event.Error
                 "ms.remote.imeStart" -> Event.TextField
+                "ms.remote.imeEnd" -> Event.TextClosed
+                "ed.apps.launch" -> Event.LaunchReply(obj.optInt("data").takeIf { it in 100..599 })
                 "ed.installedApp.get" -> {
                     val data = obj.get("data")
                     val apps = data as? JSONArray ?: (data as JSONObject).getJSONArray("data")
@@ -233,8 +288,11 @@ object Samsung {
                         (0 until minOf(500, apps.length()))
                             .mapNotNull {
                                 val app = apps.optJSONObject(it) ?: return@mapNotNull null
-                                val id = app.field("appId")
-                                if (id.isEmpty()) null
+                                val id =
+                                    app.optString("appId")
+                                        .takeUnless { app.isNull("appId") }
+                                        .orEmpty()
+                                if (!validAppId(id)) null
                                 else
                                     AppLink(
                                         id,

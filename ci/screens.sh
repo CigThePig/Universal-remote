@@ -7,10 +7,13 @@ for density in 420 480; do
   mkdir -p "$dest"
   adb shell wm density "$density"
   adb shell pm clear dev.ross.remote
+  if [[ "$density" == 480 ]] && (( $(adb shell getprop ro.build.version.sdk | tr -d "\r") >= 37 )); then
+    adb shell pm grant dev.ross.remote android.permission.ACCESS_LOCAL_NETWORK
+  fi
   adb shell wm size | tee "$dest/display.txt"
   adb shell wm density | tee -a "$dest/display.txt"
   if [[ "$density" == 420 ]]; then
-    adb shell screenrecord --time-limit 48 --bit-rate 2200000 /sdcard/remote.mp4 &
+    adb shell screenrecord --time-limit 75 --bit-rate 2200000 /sdcard/remote.mp4 &
     recorder=$!
   fi
   adb shell am instrument -w dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee "$dest/run.txt"

@@ -1,5 +1,7 @@
 package dev.ross.remote
 
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -14,7 +16,8 @@ enum class Status(val title: String) {
     STANDBY("Possible standby"),
     UNSUPPORTED("Unsupported"),
     CHANGED("Certificate changed"),
-    WAKE("Waking TV"),
+    WAKE("Wake requested"),
+    STARTING("Waiting for TV"),
 }
 
 val checks =
@@ -26,8 +29,10 @@ val checks =
         "Home & back",
         "Channels",
         "Playback",
+        "Smart Hub",
         "Launch app",
-        "Send text",
+        "Browser text",
+        "Streaming text",
         "Reconnect",
         "Power off",
         "Wake TV",
@@ -51,6 +56,13 @@ data class State(
     val history: List<String> = emptyList(),
     val feedback: String = "",
     val allowPlain: Boolean = false,
+    val appMessage: String = "",
+    val busy: Boolean = false,
+    val audio: AudioState? = null,
+    val wakeGuard: Boolean = false,
+    val displayHint: String = "",
+    val recentPowerOff: Boolean = false,
+    val listingTimedOut: Boolean = false,
 ) {
     val prefs
         get() = profiles.prefs
@@ -79,7 +91,13 @@ data class State(
         appendLine("$auth • ${timing?.let { "$it ms" } ?: "No timing"}")
         appendLine("Token advertised = ${tv?.tokenSupport ?: "unknown"}")
         appendLine("Wake address configured = ${!tv?.mac.isNullOrBlank()}")
-        appendLine("Apps returned = ${apps?.size ?: "unknown"} • IME seen = $ime")
+        appendLine("Apps returned = ${apps?.size ?: "unknown"} • IME active = $ime")
+        appendLine(
+            "TV link = ${tv?.networkType?.ifBlank { "unknown" } ?: "unknown"} • manual MAC = ${tv?.manualMac == true}"
+        )
+        appendLine(
+            "Observed responses = ${tv?.evidence?.joinToString { it.label }.orEmpty().ifEmpty { "none" }}"
+        )
         appendLine("Session events (queued does not verify execution)")
         history.forEach { appendLine(it) }
         appendLine("Owner observations")
@@ -108,17 +126,26 @@ class RemoteController(
     private var scanning: Job? = null
     private var appTimeout: Job? = null
     private var queue: Channel<Command>? = null
+    private var serviceJob: Job? = null
+    private var guardJob: Job? = null
+    private var lastLaunch = 0L
     private var powerAt = 0L
+    private var offHint: Job? = null
     private var networkId: Long? = null
     private var lastPowerRequest = 0L
 
     private fun log(msg: String) {
-        s = s.copy(history = (s.history + msg).takeLast(20))
+        val time = LocalTime.now().format(DateTimeFormatter.ISO_LOCAL_TIME).take(8)
+        s = s.copy(history = (s.history + "$time  $msg").takeLast(60))
     }
 
     private fun notice(msg: String) {
         log(msg)
         s = s.copy(feedback = msg)
+    }
+
+    fun clearAppMessage() {
+        s = s.copy(appMessage = "")
     }
 
     fun clearFeedback() {
@@ -150,7 +177,138 @@ class RemoteController(
     }
 
     fun mac(value: String) {
-        s.tv?.takeIf { s.saved }?.let { update(it.copy(mac = normalizeMac(value))) }
+        val tv = s.tv?.takeIf { s.saved } ?: return
+        val manual = normalizeMac(value)
+        if (value.isNotBlank() && manual.isEmpty()) return
+        val detected = if (tv.networkType == "Ethernet") tv.wiredMac else tv.wifiMac
+        update(tv.copy(mac = manual.ifEmpty { detected }, manualMac = manual.isNotEmpty()))
+        notice(if (manual.isEmpty()) "Using detected wake address" else "Manual wake address saved")
+    }
+
+    private fun observed(feature: Feature) {
+        val tv = s.tv ?: return
+        if (s.saved && feature !in tv.evidence) update(tv.copy(evidence = tv.evidence + feature))
+    }
+
+    fun resetEvidence() {
+        s.tv?.takeIf { s.saved }?.let { update(it.copy(evidence = emptySet())) }
+        s = s.copy(apps = null, audio = null, appMessage = "", listingTimedOut = false)
+        notice("Observations cleared. Your pairing and test results are unchanged.")
+    }
+
+    fun promote(app: AppLink) {
+        val tv = s.tv ?: return
+        if (s.saved && app in tv.favorites)
+            update(tv.copy(favorites = listOf(app) + (tv.favorites - app)))
+    }
+
+    private fun request(block: suspend (Tv) -> Unit) {
+        val tv = s.tv ?: return
+        if (!active || !s.live || s.busy) return
+        s = s.copy(busy = true, appMessage = "")
+        serviceJob =
+            scope.launch {
+                try {
+                    block(tv)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    notice("Local service unavailable. Use the remote buttons.")
+                } finally {
+                    if (isActive) s = s.copy(busy = false)
+                }
+            }
+    }
+
+    fun readAudio() = request { tv ->
+        val result = provider.audio(tv)
+        currentCoroutineContext().ensureActive()
+        s = s.copy(audio = result)
+        if (result.volume != null || result.muted != null) {
+            observed(Feature.AUDIO)
+            log("Audio · RenderingControl response")
+        } else log("Audio · no readable status")
+    }
+
+    fun refreshInfo() = request { tv ->
+        val fresh = provider.identify(tv.ip)
+        currentCoroutineContext().ensureActive()
+        val current = s.tv ?: return@request
+        if (fresh == null || fresh.id != tv.id) notice("No matching device details returned.")
+        else {
+            update(mergeInfo(current, fresh))
+            log("Metadata · refreshed, power field ${fresh.reported}")
+            notice("TV details refreshed.")
+        }
+    }
+
+    private fun mergeInfo(old: Tv, found: Tv): Tv {
+        val manual = old.manualMac
+        val sameLink = found.networkType.isBlank() || old.networkType == found.networkType
+        return old.copy(
+            ip = found.ip,
+            name = found.name,
+            model = found.model.ifBlank { old.model },
+            firmware = found.firmware.ifBlank { old.firmware },
+            tokenSupport = found.tokenSupport ?: old.tokenSupport,
+            mac = if (manual) old.mac else found.mac.ifBlank { if (sameLink) old.mac else "" },
+            wifiMac = found.wifiMac.ifEmpty { old.wifiMac },
+            wiredMac = found.wiredMac.ifEmpty { old.wiredMac },
+            networkType = found.networkType.ifBlank { old.networkType },
+            reported = found.reported,
+        )
+    }
+
+    fun application(app: AppLink, method: Method, launch: Boolean = true) {
+        val tv = s.tv ?: return
+        if (!s.live || !active || s.busy || !validAppId(app.id)) return
+        if (method == Method.DIAL && dialName(app.id) == null) return
+        if (method == Method.SECURE && (tv.pin.isBlank() || tv.plain)) return
+        val now = System.nanoTime()
+        if (launch && lastLaunch != 0L && now - lastLaunch in 0..1_500_000_000L) {
+            notice("Wait a moment before another launch.")
+            return
+        }
+        if (launch) lastLaunch = now
+        if (method in listOf(Method.NATIVE, Method.DEEP)) {
+            if (!launch) return
+            val deep = method == Method.DEEP
+            val action = if (deep) "deep link" else "native"
+            s = s.copy(appMessage = "Request queued · Check your TV.")
+            log("Apps · WebSocket $action requested")
+            send(Command.Launch(app.copy(deep = deep)))
+            return
+        }
+        request { current ->
+            val kind = if (launch) "launch" else "status"
+            log("Apps · ${method.name} $kind requested")
+            val result = provider.app(current, app.id, method, launch)
+            currentCoroutineContext().ensureActive()
+            if (result.recognized)
+                observed(if (method == Method.DIAL) Feature.DIAL else Feature.REST)
+            val response =
+                result.response?.let { "HTTP $it" }
+                    ?: if (result.transmitted) "Sent, no reply" else "No reply"
+            log("Apps · ${method.name} $response · ${result.status.name}")
+            s = s.copy(appMessage = "$response · ${result.status.message}")
+        }
+    }
+
+    private fun guardPower() {
+        guardJob?.cancel()
+        offHint?.cancel()
+        s = s.copy(wakeGuard = true, recentPowerOff = false)
+        guardJob =
+            scope.launch {
+                delay(10000)
+                s = s.copy(wakeGuard = false)
+            }
+    }
+
+    fun screenOn() {
+        if (!s.live || !active || s.wakeGuard) return
+        guardPower()
+        send(Command.Button(Key.POWERON))
     }
 
     fun mark(check: String, result: String) {
@@ -198,17 +356,22 @@ class RemoteController(
     fun background() {
         active = false
         stopWork()
-        if (s.status in listOf(Status.CONNECTING, Status.PAIR, Status.LIVE, Status.WAKE))
+        if (
+            s.status in
+                listOf(Status.CONNECTING, Status.PAIR, Status.LIVE, Status.WAKE, Status.STARTING)
+        )
             s = s.copy(status = Status.IDLE)
     }
 
     private fun stopWork() {
+        offHint?.cancel()
         scanning?.cancel()
+        serviceJob?.cancel()
         connection?.cancel()
         appTimeout?.cancel()
         queue?.cancel()
         queue = null
-        s = s.copy(scanning = false, requesting = false)
+        s = s.copy(scanning = false, requesting = false, busy = false, ime = false)
     }
 
     private fun available(): Boolean {
@@ -235,12 +398,14 @@ class RemoteController(
         }
         stopWork()
         s = s.copy(setup = true, scanning = true, nearby = emptyList(), problem = "")
+        log(if (ip == null) "Discovery · SSDP started" else "Discovery · manual probe")
         scanning =
             scope.launch {
                 try {
                     if (ip == null) {
                         provider.scan().collect { tv ->
                             s = s.copy(nearby = (s.nearby + tv).distinctBy { it.id })
+                            log("Discovery · Samsung response")
                         }
                     } else {
                         val tv = provider.identify(ip)
@@ -275,26 +440,35 @@ class RemoteController(
 
     fun select(found: Tv) {
         val old = s.profiles.TVs.find { it.id == found.id }
-        val tv =
-            if (old == null) found
-            else
-                old.copy(
-                    ip = found.ip,
-                    model = found.model.ifBlank { old.model },
-                    name = found.name,
-                    firmware = found.firmware.ifBlank { old.firmware },
-                    mac = old.mac.ifBlank { found.mac },
-                )
+        val tv = if (old == null) found else mergeInfo(old, found)
+        val history = s.history.filter { "Discovery ·" in it }.takeLast(3)
+        lastLaunch = 0L
         powerAt = 0L
         lastPowerRequest = 0L
-        s = State(s.profiles, tv, network = s.network, permission = s.permission, setup = false)
+        s =
+            State(
+                s.profiles,
+                tv,
+                network = s.network,
+                permission = s.permission,
+                setup = false,
+                history = history,
+                wakeGuard = tv.id == s.tv?.id && s.wakeGuard,
+            )
         connect(tv)
     }
 
     fun retry(reset: Boolean = false, legacy: Boolean = false, wake: Boolean = false) {
         val tv = s.tv ?: return
         if (legacy && (!s.allowPlain || tv.pin.isNotBlank())) return
-        if (wake && tv.mac.isEmpty()) return
+        if (
+            wake &&
+                (tv.mac.isEmpty() ||
+                    s.live ||
+                    !s.saved ||
+                    s.status in listOf(Status.WAKE, Status.STARTING, Status.PAIR, Status.CHANGED))
+        )
+            return
         powerAt = 0L
         connect(if (legacy) tv.copy(plain = true) else tv, reset, wake)
     }
@@ -314,6 +488,10 @@ class RemoteController(
                 hasToken = false,
                 feedback = "",
                 apps = null,
+                audio = null,
+                appMessage = "",
+                displayHint = "",
+                recentPowerOff = false,
                 ime = false,
             )
         connection =
@@ -321,13 +499,23 @@ class RemoteController(
                 var tv = target
                 if (wake) {
                     try {
-                        provider.wake(tv.mac)
-                        log("Wake packet sent")
-                        delay(3500)
+                        val receipt = provider.wake(tv.mac)
+                        log(
+                            "Wake · ${receipt.sent} UDP packets · ports 7/9 attempted · subnet sent ${receipt.directed}"
+                        )
+                        ensureActive()
+                        s = s.copy(status = Status.STARTING)
+                        delay(2400)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        fail(Failure.OFFLINE, tv)
+                        log("Wake · local broadcast unavailable")
+                        s =
+                            s.copy(
+                                status = Status.UNREACHABLE,
+                                problem =
+                                    "Could not send wake packets. Check Wi-Fi, VPN and the TV address.",
+                            )
                         return@launch
                     }
                 }
@@ -353,6 +541,10 @@ class RemoteController(
                     var failure = Failure.CLOSED
                     var approved = false
                     var pairing = false
+                    log(
+                        "Connection · attempt ${attempts + 1} · ${s.protocol} · " +
+                            if (token != null) "saved credential" else "no credential"
+                    )
                     try {
                         provider.session(tv, token, channel.receiveAsFlow()).collect { signal ->
                             when (signal) {
@@ -362,11 +554,13 @@ class RemoteController(
                                         s.copy(
                                             status =
                                                 if (token == null) Status.PAIR
+                                                else if (recoveringWake) Status.STARTING
                                                 else Status.CONNECTING
                                         )
                                 }
                                 is Signal.Connected -> {
                                     approved = true
+                                    val sendScreenOn = recoveringWake
                                     if (recoveringWake) {
                                         recoveringWake = false
                                         retries = ordinary
@@ -392,18 +586,56 @@ class RemoteController(
                                             problem = "",
                                             timing = (System.nanoTime() - since) / 1_000_000,
                                         )
-                                    log("Channel approved")
+                                    log("Pairing · channel approved")
+                                    if (sendScreenOn) {
+                                        guardPower()
+                                        s =
+                                            s.copy(
+                                                displayHint =
+                                                    "Connection restored. Waiting to request screen on."
+                                            )
+                                        delay(900)
+                                        ensureActive()
+                                        // One non-toggle request. It never follows an ordinary
+                                        // reconnect.
+                                        if (!channel.trySend(Command.Button(Key.POWERON)).isSuccess)
+                                            notice("Screen on could not be queued.")
+                                    }
                                     since = System.nanoTime()
                                 }
                                 is Signal.Received ->
                                     when (val event = signal.event) {
                                         is Event.Apps -> {
                                             appTimeout?.cancel()
-                                            s = s.copy(apps = event.items, requesting = false)
-                                            log("App list received")
+                                            s =
+                                                s.copy(
+                                                    apps = event.items,
+                                                    requesting = false,
+                                                    listingTimedOut = false,
+                                                )
+                                            observed(Feature.LIST)
+                                            log("Apps · list returned ${event.items.size} entries")
                                         }
                                         Event.Invalid -> log("Malformed TV message ignored")
-                                        Event.TextField -> s = s.copy(ime = true)
+                                        Event.TextField -> {
+                                            s = s.copy(ime = true)
+                                            observed(Feature.KEYBOARD)
+                                            log("Text · IME opened")
+                                        }
+                                        Event.TextClosed -> {
+                                            s = s.copy(ime = false)
+                                            log("Text · IME closed")
+                                        }
+                                        is Event.LaunchReply -> {
+                                            observed(Feature.REMOTE)
+                                            val code = event.code?.let { " $it" }.orEmpty()
+                                            log("Apps · launch response$code · state unknown")
+                                            s =
+                                                s.copy(
+                                                    appMessage =
+                                                        "TV replied$code. App visibility unconfirmed."
+                                                )
+                                        }
                                         Event.Error ->
                                             notice(
                                                 "The TV reported an error. This feature may be unsupported."
@@ -412,7 +644,47 @@ class RemoteController(
                                     }
                                 is Signal.Queued -> {
                                     log("${signal.label} queued")
-                                    if (signal.label == Key.POWER.label) powerAt = System.nanoTime()
+                                    when (signal.label) {
+                                        Key.POWER.label -> {
+                                            powerAt = System.nanoTime()
+                                            s =
+                                                s.copy(
+                                                    recentPowerOff = true,
+                                                    displayHint =
+                                                        "Power requested. If the screen is dark, use Screen on.",
+                                                )
+                                            offHint?.cancel()
+                                            offHint =
+                                                scope.launch {
+                                                    delay(15000)
+                                                    s =
+                                                        s.copy(
+                                                            recentPowerOff = false,
+                                                            displayHint = "",
+                                                        )
+                                                }
+                                        }
+                                        Key.POWERON.label -> {
+                                            powerAt = 0
+                                            s =
+                                                s.copy(
+                                                    displayHint =
+                                                        "Screen on requested. Check the display."
+                                                )
+                                            notice("Screen on requested. Check the display.")
+                                        }
+                                        "Launch" ->
+                                            if (!s.appMessage.startsWith("TV replied"))
+                                                s =
+                                                    s.copy(
+                                                        appMessage =
+                                                            "Queued on the TV connection. Launch unconfirmed."
+                                                    )
+                                        "Text + input end",
+                                        "Text only",
+                                        "Input end" ->
+                                            notice("Queued. Check the selected TV field.")
+                                    }
                                 }
                                 is Signal.End -> failure = signal.reason
                             }
@@ -425,7 +697,16 @@ class RemoteController(
                     channel.cancel()
                     queue = null
                     appTimeout?.cancel()
-                    s = s.copy(requesting = false)
+                    serviceJob?.cancel()
+                    s =
+                        s.copy(
+                            requesting = false,
+                            busy = false,
+                            ime = false,
+                            appMessage = "",
+                            audio = null,
+                        )
+                    log("Connection ended · ${failure.name}")
                     if (powerAt != 0L && System.nanoTime() - powerAt in 0L..15_000_000_000L) {
                         s =
                             s.copy(
@@ -441,7 +722,6 @@ class RemoteController(
                             searched = false
                         }
                     }
-                    log("Connection ended · ${failure.name}")
                     if (
                         failure !in listOf(Failure.OFFLINE, Failure.CLOSED) ||
                             attempts >= retries.size ||
@@ -460,7 +740,7 @@ class RemoteController(
                         )
                         return@launch
                     }
-                    s = s.copy(status = Status.CONNECTING)
+                    s = s.copy(status = if (recoveringWake) Status.STARTING else Status.CONNECTING)
                     delay(retries[attempts++])
                     if (
                         !searched &&
@@ -473,7 +753,10 @@ class RemoteController(
                             runCatching { provider.scan().firstOrNull { it.id == tv.id } }
                                 .getOrNull()
                         ensureActive()
-                        if (found != null) tv = tv.copy(ip = found.ip)
+                        if (found != null) {
+                            tv = mergeInfo(tv, found)
+                            log("Discovery · saved identity matched")
+                        }
                     }
                     since = System.nanoTime()
                 }
@@ -509,6 +792,10 @@ class RemoteController(
     fun send(cmd: Command) {
         val power = cmd is Command.Button && cmd.key == Key.POWER
         val now = System.nanoTime()
+        if (power && s.wakeGuard) {
+            notice("Wait for startup before using Power.")
+            return
+        }
         if (power && lastPowerRequest != 0L && now - lastPowerRequest in 0L..1_500_000_000L) return
         if (!active || !s.live) {
             notice("Connect to the TV first.")
@@ -517,11 +804,11 @@ class RemoteController(
         // Install the timeout before queuing. A local provider may respond inline.
         if (cmd == Command.Apps) {
             appTimeout?.cancel()
-            s = s.copy(requesting = true)
+            s = s.copy(requesting = true, listingTimedOut = false)
             appTimeout =
                 scope.launch {
                     delay(5000)
-                    s = s.copy(requesting = false, apps = s.apps.orEmpty())
+                    s = s.copy(requesting = false, apps = s.apps.orEmpty(), listingTimedOut = true)
                     log("App list timed out")
                 }
         }
@@ -530,6 +817,7 @@ class RemoteController(
                 appTimeout?.cancel()
                 s = s.copy(requesting = false)
             }
+            if (cmd is Command.Launch) s = s.copy(appMessage = "Queue full. Launch not sent.")
             notice("Busy. Try again.")
             return
         }

@@ -18,11 +18,32 @@ import androidx.activity.viewModels
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.net.Inet4Address
 
 private const val LOCAL = "android.permission.ACCESS_LOCAL_NETWORK"
 
 class RemoteModel(app: Application) : AndroidViewModel(app) {
-    val remote = RemoteController(viewModelScope, Vault(app), SamsungNetwork())
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)!!
+
+    private fun route(): WakeRoute {
+        val network = checkNotNull(connectivity.activeNetwork)
+        val caps = checkNotNull(connectivity.getNetworkCapabilities(network))
+        check(
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        )
+        val link =
+            checkNotNull(connectivity.getLinkProperties(network)).linkAddresses.first {
+                it.address is Inet4Address && localAddress(it.address.hostAddress.orEmpty())
+            }
+        return WakeRoute(checkNotNull(link.address.hostAddress), link.prefixLength) { socket ->
+            check(network == connectivity.activeNetwork)
+            network.bindSocket(socket)
+        }
+    }
+
+    val remote = RemoteController(viewModelScope, Vault(app), SamsungNetwork(wakeRoute = ::route))
 }
 
 class MainActivity : ComponentActivity() {

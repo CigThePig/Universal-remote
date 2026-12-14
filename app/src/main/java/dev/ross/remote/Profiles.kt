@@ -15,6 +15,7 @@ data class Preferences(
     val volumeKeys: Boolean = false,
     val touch: Boolean = false,
     val shortcut: Key = Key.SOURCE,
+    val sensitivity: Sensitivity = Sensitivity.Normal,
 )
 
 data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Preferences()) {
@@ -27,6 +28,7 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
             .put("volume", prefs.volumeKeys)
             .put("touch", prefs.touch)
             .put("shortcut", prefs.shortcut.name)
+            .put("sensitivity", prefs.sensitivity.name)
             .put(
                 "devices",
                 JSONArray().apply {
@@ -39,6 +41,11 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                                 .put("model", t.model)
                                 .put("firmware", t.firmware)
                                 .put("mac", t.mac)
+                                .put("network", t.networkType)
+                                .put("wifi", t.wifiMac)
+                                .put("wired", t.wiredMac)
+                                .put("manual", t.manualMac)
+                                .put("features", JSONArray(t.evidence.map { it.name }))
                                 .put("tokenSupport", t.tokenSupport)
                                 .put("pin", t.pin)
                                 .put("plain", t.plain)
@@ -73,6 +80,8 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                             data.optBoolean("volume"),
                             data.optBoolean("touch"),
                             Key.valueOf(data.getString("shortcut")),
+                            Sensitivity.entries.find { it.name == data.optString("sensitivity") }
+                                ?: Sensitivity.Normal,
                         )
                     val tvs = data.getJSONArray("devices")
                     Profiles(
@@ -81,6 +90,7 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                                 val o = tvs.getJSONObject(n)
                                 val apps = o.getJSONArray("favorites")
                                 val results = o.getJSONObject("results")
+                                val features = o.optJSONArray("features") ?: JSONArray()
                                 Tv(
                                     o.getString("ip"),
                                     o.getString("id"),
@@ -102,6 +112,18 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                                     results.keys().asSequence().associateWith {
                                         results.getString(it)
                                     },
+                                    networkType = o.optString("network"),
+                                    wifiMac = o.optString("wifi"),
+                                    wiredMac = o.optString("wired"),
+                                    manualMac = o.optBoolean("manual"),
+                                    evidence =
+                                        Feature.entries
+                                            .filter { f ->
+                                                (0 until features.length()).any {
+                                                    features.optString(it) == f.name
+                                                }
+                                            }
+                                            .toSet(),
                                 )
                             }
                             .filter { localAddress(it.ip) },

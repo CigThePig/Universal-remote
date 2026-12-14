@@ -19,7 +19,12 @@ interface Provider {
 
     fun session(tv: Tv, token: String?, commands: Flow<Command>): Flow<Signal>
 
-    suspend fun wake(mac: String)
+    suspend fun wake(mac: String): WakeReceipt
+
+    suspend fun app(tv: Tv, id: String, method: Method, launch: Boolean): AppResult =
+        AppResult(null, AppStatus.UNKNOWN)
+
+    suspend fun audio(tv: Tv): AudioState = AudioState(null, null)
 }
 
 sealed interface Signal {
@@ -128,6 +133,7 @@ internal constructor(
     private val candidates: () -> Set<String> = ::discover,
     private val permitted: (String) -> Boolean = ::localAddress,
     private val pairMillis: Long = 45000,
+    private val wakeRoute: (() -> WakeRoute)? = null,
 ) : Provider {
     private val base =
         OkHttpClient.Builder()
@@ -139,6 +145,13 @@ internal constructor(
             .readTimeout(6, TimeUnit.SECONDS)
             .writeTimeout(4, TimeUnit.SECONDS)
             .build()
+
+    private val services = LocalServices(base, permitted, plainPort, tlsPort)
+
+    override suspend fun app(tv: Tv, id: String, method: Method, launch: Boolean) =
+        services.app(tv, id, method, launch)
+
+    override suspend fun audio(tv: Tv) = services.audio(tv)
 
     override fun scan(): Flow<Tv> = channelFlow {
         val pool = Dispatchers.IO.limitedParallelism(4)
@@ -200,7 +213,7 @@ internal constructor(
                     delay(pairMillis)
                     end(Failure.TIMEOUT)
                 }
-                var writer: Job? = null
+                val writer = AtomicReference<Job?>()
                 val held = AtomicReference<Command.Button?>()
                 val ws =
                     builder
@@ -218,8 +231,9 @@ internal constructor(
                                         else Samsung.event(text)
                                     when {
                                         event is Event.Denied -> end(Failure.AUTH)
-                                        event is Event.Error && writer == null -> end(Failure.AUTH)
-                                        event is Event.Ready && writer == null -> {
+                                        event is Event.Error && writer.get() == null ->
+                                            end(Failure.AUTH)
+                                        event is Event.Ready && writer.get() == null -> {
                                             timeout.cancel()
                                             trySend(
                                                 Signal.Connected(
@@ -227,38 +241,58 @@ internal constructor(
                                                     event.token.takeUnless { tv.plain },
                                                 )
                                             )
-                                            writer = launch {
-                                                commands.collect { cmd ->
-                                                    val hold =
-                                                        (cmd as? Command.Button)?.takeIf { it.hold }
-                                                    if (!webSocket.send(Samsung.frame(cmd))) {
-                                                        end(Failure.CLOSED)
-                                                        return@collect
-                                                    }
-                                                    if (hold != null) {
-                                                        held.set(hold)
-                                                        delay(650)
-                                                        if (
-                                                            held.compareAndSet(hold, null) &&
-                                                                !webSocket.send(
-                                                                    Samsung.frame(hold, true)
-                                                                )
-                                                        ) {
+                                            val worker =
+                                                launch(start = CoroutineStart.LAZY) {
+                                                    commands.collect { cmd ->
+                                                        val hold =
+                                                            (cmd as? Command.Button)?.takeIf {
+                                                                it.hold
+                                                            }
+                                                        if (!webSocket.send(Samsung.frame(cmd))) {
                                                             end(Failure.CLOSED)
                                                             return@collect
                                                         }
-                                                    }
-                                                    val label =
-                                                        when (cmd) {
-                                                            is Command.Button -> cmd.key.label
-                                                            is Command.Type -> "Text"
-                                                            is Command.Launch -> "Launch"
-                                                            Command.Apps -> "App list"
+                                                        if (hold != null) {
+                                                            held.set(hold)
+                                                            delay(650)
+                                                            if (
+                                                                held.compareAndSet(hold, null) &&
+                                                                    !webSocket.send(
+                                                                        Samsung.frame(hold, true)
+                                                                    )
+                                                            ) {
+                                                                end(Failure.CLOSED)
+                                                                return@collect
+                                                            }
                                                         }
-                                                    trySend(Signal.Queued(label))
-                                                    delay(110)
+                                                        if (cmd is Command.Type && cmd.finish) {
+                                                            delay(180)
+                                                            if (
+                                                                !webSocket.send(
+                                                                    Samsung.frame(Command.Finish)
+                                                                )
+                                                            ) {
+                                                                end(Failure.CLOSED)
+                                                                return@collect
+                                                            }
+                                                        }
+                                                        val label =
+                                                            when (cmd) {
+                                                                is Command.Button -> cmd.key.label
+                                                                is Command.Type ->
+                                                                    if (cmd.finish)
+                                                                        "Text + input end"
+                                                                    else "Text only"
+                                                                Command.Finish -> "Input end"
+                                                                is Command.Launch -> "Launch"
+                                                                Command.Apps -> "App list"
+                                                            }
+                                                        trySend(Signal.Queued(label))
+                                                        delay(110)
+                                                    }
                                                 }
-                                            }
+                                            writer.set(worker)
+                                            worker.start()
                                         }
                                         event !is Event.Ready && event !is Event.Other ->
                                             trySend(Signal.Received(event))
@@ -294,36 +328,47 @@ internal constructor(
                         )
                 awaitClose {
                     timeout.cancel()
-                    writer?.cancel()
+                    writer.getAndSet(null)?.cancel()
                     held.getAndSet(null)?.let { ws.send(Samsung.frame(it, true)) }
                     ws.close(1000, null)
                 }
             }
             .flowOn(Dispatchers.IO)
 
-    override suspend fun wake(mac: String) =
+    override suspend fun wake(mac: String): WakeReceipt =
         withContext(Dispatchers.IO) {
             val packet = magicPacket(mac)
-            val targets = mutableSetOf(InetAddress.getByName("255.255.255.255"))
-            NetworkInterface.getNetworkInterfaces()
-                ?.toList()
-                ?.filter { it.isUp && !it.isLoopback }
-                ?.forEach { net ->
-                    net.interfaceAddresses
-                        .filter { localAddress(it.address.hostAddress.orEmpty()) }
-                        .mapNotNullTo(targets) { it.broadcast }
-                }
-            DatagramSocket().use { socket ->
+            val route = requireNotNull(wakeRoute).invoke()
+            require(localAddress(route.ip))
+            val targets = wakeTargets(route)
+            var count = 0
+            var directed = false
+            DatagramSocket(null).use { socket ->
                 socket.broadcast = true
-                var sent = false
-                targets.forEach { addr ->
-                    if (
-                        runCatching { socket.send(DatagramPacket(packet, packet.size, addr, 9)) }
-                            .isSuccess
-                    )
-                        sent = true
+                socket.bind(InetSocketAddress(InetAddress.getByName(route.ip), 0))
+                route.bind(socket)
+                repeat(3) { index ->
+                    if (index > 0) delay(550)
+                    for ((host, port) in targets) {
+                        ensureActive()
+                        try {
+                            socket.send(
+                                DatagramPacket(
+                                    packet,
+                                    packet.size,
+                                    InetAddress.getByName(host),
+                                    port,
+                                )
+                            )
+                            count++
+                            if (host != "255.255.255.255") directed = true
+                        } catch (_: java.io.IOException) {
+                            /* Some routers reject one broadcast form. */
+                        }
+                    }
                 }
-                check(sent)
             }
+            check(count > 0)
+            WakeReceipt(count, directed)
         }
 }

@@ -36,8 +36,9 @@ class ControllerTest {
 
             override suspend fun identify(ip: String) = moved
 
-            override suspend fun wake(mac: String) {
+            override suspend fun wake(mac: String): WakeReceipt {
                 wakeCount++
+                return WakeReceipt(12, true)
             }
 
             override fun session(tv: Tv, token: String?, commands: Flow<Command>) = flow {
@@ -91,7 +92,7 @@ class ControllerTest {
         assertEquals(listOf("second" to Command.Button(Key.HOME)), calls)
         assertEquals(2, store.profiles.TVs.size)
         assertTrue(remote.state.value.tv!!.results.isEmpty())
-        assertTrue(remote.state.value.history.contains("Key queued"))
+        assertTrue(remote.state.value.history.any { it.endsWith("Key queued") })
         remote.mark("Navigation", "Passed")
         assertEquals("Passed", store.profiles.TVs.first().results["Navigation"])
         remote.forget()

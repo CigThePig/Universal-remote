@@ -309,7 +309,8 @@ private fun Header(s: State, remote: RemoteController, show: (Panel) -> Unit) {
                         .background(if (s.live) colors.primary else colors.outline, CircleShape)
                 )
                 Text(
-                    s.status.title + if (s.live && s.tv?.plain == true) " · Unencrypted" else "",
+                    (if (s.live && s.recentPowerOff) "Check screen" else s.status.title) +
+                        if (s.live && s.tv?.plain == true) " · Unencrypted" else "",
                     color = if (s.live) colors.primary else colors.onSurfaceVariant,
                     fontSize = 13.sp,
                 )
@@ -331,7 +332,7 @@ private fun Header(s: State, remote: RemoteController, show: (Panel) -> Unit) {
 
 @Composable
 private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit) {
-    val waiting = s.status in setOf(Status.CONNECTING, Status.WAKE, Status.PAIR)
+    val waiting = s.status in setOf(Status.CONNECTING, Status.WAKE, Status.STARTING, Status.PAIR)
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 42.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -347,9 +348,13 @@ private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit
         Copy(
             when (s.status) {
                 Status.PAIR ->
-                    "Choose Allow on your TV for Universal Remote. You may need the original remote for this step."
+                    "Choose Allow for Universal Remote on the TV. Samsung requires this approval to protect your TV. Without a remote, try the TV’s physical controller or a supported USB keyboard with arrows and Enter. Controls vary by model."
                 Status.CONNECTING -> "Connecting to ${s.tv?.ip}. Choose Allow if your TV asks."
-                Status.WAKE -> "Waiting for the TV to start its network connection."
+                Status.WAKE -> "Sending local wake packets…"
+                Status.STARTING ->
+                    "Waiting for the TV’s network connection. A sent packet does not confirm the screen is on."
+                Status.AUTH ->
+                    "Check External Device Manager → Device Connect Manager → Device List on the TV. Remove a denied entry, then choose Pair again."
                 else -> s.problem.ifEmpty { "Reconnect or choose another TV." }
             }
         )
