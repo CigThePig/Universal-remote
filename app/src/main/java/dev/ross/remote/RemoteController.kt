@@ -582,37 +582,8 @@ class RemoteController(
         connection =
             scope.launch {
                 var tv = target
-                if (wake) {
-                    try {
-                        val receipt = provider.wake(tv.mac)
-                        log(
-                            "Wake · ${receipt.sent} UDP packets · ports 7/9 attempted · subnet sent ${receipt.directed}"
-                        )
-                        ensureActive()
-                        s = s.copy(status = Status.STARTING)
-                        delay(2400)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        log("Wake · local broadcast unavailable")
-                        s =
-                            s.copy(
-                                status = Status.UNREACHABLE,
-                                problem =
-                                    "Could not send wake packets. Check Wi-Fi, VPN and the TV address.",
-                            )
-                        return@launch
-                    }
-                }
-                var token =
-                    runCatching {
-                            if (reset) store.saveToken(tv, null)
-                            store.token(tv)
-                        }
-                        .getOrElse {
-                            log("Credential unavailable")
-                            null
-                        }
+                if (wake && !sendWake(tv)) return@launch
+                var token = credential(tv, reset)
                 ensureActive()
                 if (savedOnly && (token.isNullOrEmpty() || !tv.quickEligible())) {
                     fail(Failure.AUTH, tv)
@@ -660,13 +631,7 @@ class RemoteController(
                                     var savedToken = token != null
                                     if (!signal.token.isNullOrEmpty()) {
                                         token = signal.token
-                                        savedToken =
-                                            runCatching { store.saveToken(tv, token) }.isSuccess
-                                        ensureActive()
-                                        if (!savedToken)
-                                            notice(
-                                                "Could not save pairing. Approval may be needed again."
-                                            )
+                                        savedToken = keep(tv, signal.token)
                                     }
                                     update(tv)
                                     s =
@@ -677,69 +642,10 @@ class RemoteController(
                                             timing = (clock() - since) / 1_000_000,
                                         )
                                     log("Pairing · channel approved")
-                                    if (sendScreenOn) {
-                                        guardPower()
-                                        s =
-                                            s.copy(
-                                                displayHint =
-                                                    "Connection restored. Waiting to request screen on."
-                                            )
-                                        delay(900)
-                                        ensureActive()
-                                        // One non-toggle request. It never follows an ordinary
-                                        // reconnect.
-                                        if (!channel.trySend(Command.Button(Key.POWERON)).isSuccess)
-                                            notice("Screen on could not be queued.")
-                                    }
+                                    if (sendScreenOn) screenOnAfterWake(channel)
                                     since = clock()
                                 }
-                                is Signal.Received ->
-                                    when (val event = signal.event) {
-                                        is Event.Apps -> {
-                                            appTimeout?.cancel()
-                                            s =
-                                                s.copy(
-                                                    apps = event.items,
-                                                    requesting = false,
-                                                    listingTimedOut = false,
-                                                )
-                                            observed(Feature.LIST)
-                                            log("Apps · list returned ${event.items.size} entries")
-                                        }
-                                        Event.Invalid -> log("Malformed TV message ignored")
-                                        Event.TextField -> {
-                                            s = s.copy(ime = true)
-                                            observed(Feature.KEYBOARD)
-                                            log("Text · IME opened")
-                                        }
-                                        Event.TextClosed -> {
-                                            s = s.copy(ime = false)
-                                            log("Text · IME closed")
-                                        }
-                                        is Event.LaunchReply -> {
-                                            observed(Feature.REMOTE)
-                                            val code = event.code?.let { " $it" }.orEmpty()
-                                            log("Apps · launch response$code · state unknown")
-                                            if (awaitingSocketReply) {
-                                                awaitingSocketReply = false
-                                                val result =
-                                                    when (event.code) {
-                                                        401,
-                                                        403 -> AppStatus.DENIED.message
-                                                        404 -> AppStatus.MISSING.message
-                                                        405,
-                                                        501 -> AppStatus.UNSUPPORTED.message
-                                                        else -> "App visibility unconfirmed."
-                                                    }
-                                                s = s.copy(appMessage = "TV replied$code. $result")
-                                            }
-                                        }
-                                        Event.Error ->
-                                            notice(
-                                                "The TV reported an error. This feature may be unsupported."
-                                            )
-                                        else -> Unit
-                                    }
+                                is Signal.Received -> received(signal.event)
                                 is Signal.Queued -> queued(signal.command)
                                 is Signal.End -> failure = signal.reason
                             }
@@ -749,29 +655,9 @@ class RemoteController(
                     } catch (_: Exception) {
                         failure = Failure.OFFLINE
                     }
-                    cancelCheck()
                     channel.cancel()
-                    clearAppMessage()
-                    queue = null
-                    appTimeout?.cancel()
-                    serviceJob?.cancel()
-                    s =
-                        s.copy(
-                            requesting = false,
-                            busy = false,
-                            ime = false,
-                            appMessage = "",
-                            audio = null,
-                        )
-                    log("Connection ended · ${failure.name}")
-                    if (powerAt != 0L && clock() - powerAt in 0L..15_000_000_000L) {
-                        s =
-                            s.copy(
-                                status = Status.STANDBY,
-                                problem = "The TV disconnected after Power. It may be asleep.",
-                            )
-                        return@launch
-                    }
+                    sessionEnded(failure)
+                    if (asleepAfterPower()) return@launch
                     if (approved) {
                         tv = s.tv ?: tv
                         if (clock() - since > 30_000_000_000L) {
@@ -779,45 +665,154 @@ class RemoteController(
                             searched = false
                         }
                     }
-                    if (
-                        failure !in listOf(Failure.OFFLINE, Failure.CLOSED) ||
-                            attempts >= retries.size ||
-                            (pairing && !approved) ||
-                            (!s.saved && !approved)
-                    ) {
-                        fail(
-                            if (
-                                pairing &&
-                                    !approved &&
-                                    failure in listOf(Failure.CLOSED, Failure.OFFLINE)
-                            )
-                                Failure.AUTH
-                            else failure,
-                            tv,
-                        )
+                    val final = finalFailure(failure, attempts >= retries.size, pairing, approved)
+                    if (final != null) {
+                        fail(final, tv)
                         return@launch
                     }
                     s = s.copy(status = if (recoveringWake) Status.STARTING else Status.CONNECTING)
                     delay(retries[attempts++])
-                    if (
-                        !searched &&
-                            !approved &&
-                            tv.id != tv.ip &&
-                            (!recoveringWake || attempts == 3)
-                    ) {
+                    if (!searched && !approved && tv.id != tv.ip && (!recoveringWake || attempts == 3)) {
                         searched = true
-                        val found =
-                            runCatching { provider.scan().firstOrNull { it.id == tv.id } }
-                                .getOrNull()
-                        ensureActive()
-                        if (found != null) {
-                            tv = mergeInfo(tv, found)
-                            log("Discovery · saved identity matched")
-                        }
+                        tv = rediscover(tv)
                     }
                     since = clock()
                 }
             }
+    }
+
+    // Wake packets, then a short pause for the TV to start. False stops the attempt.
+    private suspend fun sendWake(tv: Tv): Boolean =
+        try {
+            val receipt = provider.wake(tv.mac)
+            log(
+                "Wake · ${receipt.sent} UDP packets · ports 7/9 attempted · subnet sent ${receipt.directed}"
+            )
+            currentCoroutineContext().ensureActive()
+            s = s.copy(status = Status.STARTING)
+            delay(2400)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            log("Wake · local broadcast unavailable")
+            s =
+                s.copy(
+                    status = Status.UNREACHABLE,
+                    problem = "Could not send wake packets. Check Wi-Fi, VPN and the TV address.",
+                )
+            false
+        }
+
+    private suspend fun credential(tv: Tv, reset: Boolean): String? =
+        runCatching {
+                if (reset) store.saveToken(tv, null)
+                store.token(tv)
+            }
+            .getOrElse {
+                log("Credential unavailable")
+                null
+            }
+
+    // Persist a token the TV issued. False means the next connection may need approval.
+    private suspend fun keep(tv: Tv, token: String): Boolean {
+        val saved = runCatching { store.saveToken(tv, token) }.isSuccess
+        currentCoroutineContext().ensureActive()
+        if (!saved) notice("Could not save pairing. Approval may be needed again.")
+        return saved
+    }
+
+    // One non-toggle request. It never follows an ordinary reconnect.
+    private suspend fun screenOnAfterWake(channel: Channel<Command>) {
+        guardPower()
+        s = s.copy(displayHint = "Connection restored. Waiting to request screen on.")
+        delay(900)
+        currentCoroutineContext().ensureActive()
+        if (!channel.trySend(Command.Button(Key.POWERON)).isSuccess)
+            notice("Screen on could not be queued.")
+    }
+
+    private fun received(event: Event) {
+        when (event) {
+            is Event.Apps -> {
+                appTimeout?.cancel()
+                s = s.copy(apps = event.items, requesting = false, listingTimedOut = false)
+                observed(Feature.LIST)
+                log("Apps · list returned ${event.items.size} entries")
+            }
+            Event.Invalid -> log("Malformed TV message ignored")
+            Event.TextField -> {
+                s = s.copy(ime = true)
+                observed(Feature.KEYBOARD)
+                log("Text · IME opened")
+            }
+            Event.TextClosed -> {
+                s = s.copy(ime = false)
+                log("Text · IME closed")
+            }
+            is Event.LaunchReply -> {
+                observed(Feature.REMOTE)
+                val code = event.code?.let { " $it" }.orEmpty()
+                log("Apps · launch response$code · state unknown")
+                if (awaitingSocketReply) {
+                    awaitingSocketReply = false
+                    val result =
+                        when (event.code) {
+                            401,
+                            403 -> AppStatus.DENIED.message
+                            404 -> AppStatus.MISSING.message
+                            405,
+                            501 -> AppStatus.UNSUPPORTED.message
+                            else -> "App visibility unconfirmed."
+                        }
+                    s = s.copy(appMessage = "TV replied$code. $result")
+                }
+            }
+            Event.Error -> notice("The TV reported an error. This feature may be unsupported.")
+            else -> Unit
+        }
+    }
+
+    // Drop everything tied to the closed socket. Nothing queued is replayed.
+    private fun sessionEnded(failure: Failure) {
+        cancelCheck()
+        clearAppMessage()
+        queue = null
+        appTimeout?.cancel()
+        serviceJob?.cancel()
+        s = s.copy(requesting = false, busy = false, ime = false, appMessage = "", audio = null)
+        log("Connection ended · ${failure.name}")
+    }
+
+    // A drop soon after the owner's Power is expected sleep, not a fault to retry.
+    private fun asleepAfterPower(): Boolean {
+        if (powerAt == 0L || clock() - powerAt !in 0L..15_000_000_000L) return false
+        s = s.copy(status = Status.STANDBY, problem = "The TV disconnected after Power. It may be asleep.")
+        return true
+    }
+
+    // The failure to report, or null to retry. Only drops on a saved, approved TV retry.
+    private fun finalFailure(
+        failure: Failure,
+        exhausted: Boolean,
+        pairing: Boolean,
+        approved: Boolean,
+    ): Failure? {
+        val dropped = failure in listOf(Failure.OFFLINE, Failure.CLOSED)
+        return when {
+            pairing && !approved && dropped -> Failure.AUTH
+            !dropped || exhausted || (pairing && !approved) || (!s.saved && !approved) -> failure
+            else -> null
+        }
+    }
+
+    // Look for the saved TV at a new address after DHCP changes.
+    private suspend fun rediscover(tv: Tv): Tv {
+        val found = runCatching { provider.scan().firstOrNull { it.id == tv.id } }.getOrNull()
+        currentCoroutineContext().ensureActive()
+        if (found == null) return tv
+        log("Discovery · saved identity matched")
+        return mergeInfo(tv, found)
     }
 
     // React to what the socket accepted. Queued never proves the TV acted on it.

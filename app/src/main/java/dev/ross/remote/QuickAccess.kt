@@ -15,7 +15,9 @@ internal object QuickAccess {
     private const val CHANNEL = "tv_shortcuts"
     private const val ID = 31
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    private val volume = listOf(Key.VOLDOWN, Key.MUTE, Key.VOLUP)
+    // Volume strip buttons, shared by the widgets and the notification actions.
+    private val strip = mapOf(R.id.down to Key.VOLDOWN, R.id.mute to Key.MUTE, R.id.up to Key.VOLUP)
+    private val volume = strip.values.toList()
     private val pad = mapOf(
         R.id.pad_north to Key.UP, R.id.pad_west to Key.LEFT, R.id.pad_east to Key.RIGHT,
         R.id.pad_south to Key.DOWN, R.id.pad_ok to Key.ENTER, R.id.pad_back to Key.RETURN,
@@ -24,6 +26,9 @@ internal object QuickAccess {
     val keys = volume + pad.values
     fun bindPad(c: Context, views: RemoteViews, ticket: String? = null) {
         pad.forEach { (id,key) -> views.setOnClickPendingIntent(id, command(c,key,ticket)) }
+    }
+    fun bindStrip(c: Context, views: RemoteViews) {
+        strip.forEach { (id, key) -> views.setOnClickPendingIntent(id, command(c, key)) }
     }
 
     private fun prefs(c: Context) = c.getSharedPreferences("access", Context.MODE_PRIVATE)
@@ -168,9 +173,7 @@ open class RemoteWidget : AppWidgetProvider() {
             if (navigation) R.layout.navigation_widget else R.layout.quick_widget).apply {
             if (navigation) QuickAccess.bindPad(c, this)
             setOnClickPendingIntent(R.id.open, QuickAccess.open(c,"widget"))
-            listOf(R.id.down, R.id.mute, R.id.up).zip(QuickAccess.keys).forEach { (id,key) ->
-                setOnClickPendingIntent(id, QuickAccess.command(c,key))
-            }
+            QuickAccess.bindStrip(c, this)
         }
 
         fun refresh(c: Context) {
