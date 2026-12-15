@@ -127,17 +127,8 @@ class QuickAndroidTest {
         // shelf under the clock. A swipe from the status bar opens tiles instead.
         shot("15-keyguard")
         shell("input tap 166 645")
-        shot("15-shelf")
-        if (systemLabel("OK") == null && systemLabel("TV remote") == null) {
-            shell("input swipe 225 655 225 1800 440")
-            shot("15-pulldown")
-        }
-        if (systemLabel("OK") == null && systemLabel("TV remote") != null) {
-            // Expand this card using a downward gesture from its title.
-            val bounds = android.graphics.Rect()
-            systemLabel("TV remote")?.getBoundsInScreen(bounds)
-            if (!bounds.isEmpty) shell("input swipe 520 ${bounds.centerY()} 520 ${bounds.centerY()+650} 520")
-        }
+        // The panel is already open even when it exposes no accessible text.
+        // A second swipe here would replace the notification with Quick Settings.
         shot("15-locked-shade")
         assertTrue(km.isDeviceLocked)
         val evidence = File(app.getExternalFilesDir(null),"screens/interactions.txt")
