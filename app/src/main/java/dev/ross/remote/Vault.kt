@@ -58,7 +58,10 @@ class Vault(context: Context) : Store {
     override suspend fun saveToken(tv: Tv, token: String?) =
         withContext(Dispatchers.IO) {
             val slot = "t." + tv.id
-            if (token == null) data.edit { remove(slot) }
+            // Pairing must not report success while the key or earlier profile
+            // writes are still queued. Only wait on the IO dispatcher.
+            val editor = data.edit()
+            if (token == null) editor.remove(slot)
             else {
                 require(!tv.plain && tv.pin.isNotEmpty())
                 val encrypted =
@@ -67,7 +70,8 @@ class Vault(context: Context) : Store {
                         updateAAD(binding(tv))
                         Base64.getEncoder().encodeToString(iv + doFinal(token.toByteArray()))
                     }
-                data.edit { putString(slot, encrypted) }
+                editor.putString(slot, encrypted)
             }
+            check(editor.commit()) { "Pairing storage unavailable" }
         }
 }

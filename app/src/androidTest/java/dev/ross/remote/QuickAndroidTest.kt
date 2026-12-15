@@ -12,6 +12,8 @@ import android.os.ParcelFileDescriptor
 import android.view.View
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.*
@@ -393,6 +395,8 @@ class QuickAndroidTest {
         val store = Vault(app)
         store.profiles = Profiles(listOf(tv), Preferences(locked=true, shortcutIcon=true))
         runBlocking { store.saveToken(tv, "fixture-token") }
+        assertTrue(store.profiles.prefs.shortcutIcon)
+        assertEquals("fixture-token", runBlocking { store.token(tv) })
         File(app.getExternalFilesDir(null),"screens/pid.txt").writeText(android.os.Process.myPid().toString())
         scope.cancel()
     }
@@ -406,14 +410,21 @@ class QuickAndroidTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val remote = RemoteController(scope, Vault(app), fixture)
         inst.runOnMainSync { app.session = Session(app, remote) }
-        assertTrue(remote.state.value.prefs.shortcutIcon)
+        assertTrue("saved launcher opt-in", remote.state.value.prefs.shortcutIcon)
+        assertEquals("fixture-token", runBlocking { Vault(app).token(tv) })
         val compact = inst.startActivitySync(Intent.makeMainActivity(android.content.ComponentName(app, TvShortcut::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         until("cold launch") { compact.hasWindowFocus() && remote.state.value.live }
-        val monitor = inst.addMonitor(TvShortcut::class.java.name, null, false)
         inst.runOnMainSync { compact.recreate() }
-        val recreated = checkNotNull(inst.waitForMonitorWithTimeout(monitor, 6000))
-        inst.removeMonitor(monitor)
-        until("recreated activity") { recreated.hasWindowFocus() && remote.state.value.live }
+        var replacement: TvShortcut? = null
+        until("recreated activity") {
+            inst.runOnMainSync {
+                replacement = ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<TvShortcut>()
+                    .firstOrNull { it !== compact && it.hasWindowFocus() }
+            }
+            replacement != null && remote.state.value.live
+        }
+        val recreated = checkNotNull(replacement)
         tapControl("Mute", 540, 2090)
         until("cold mute") { sent.contains(Command.Button(Key.MUTE)) }
         assertTrue(km.isDeviceLocked)
