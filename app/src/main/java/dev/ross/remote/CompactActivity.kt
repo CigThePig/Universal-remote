@@ -2,6 +2,7 @@ package dev.ross.remote
 
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -23,6 +24,40 @@ class LockedRemoteActivity : CompactActivity()
 
 open class CompactActivity : ComponentActivity() {
     private var attached = false
+    private var lastVolume = 0L
+
+    // Every control re-checks consent, the shown TV and the lock state at tap time.
+    // The question dialog holds window focus, so it counts while it is showing.
+    private fun controlsAllowed(power: Boolean, shown: String?): Boolean {
+        val now = session.remote.state.value
+        return !isFinishing && attached && (hasWindowFocus() || now.confirmPower) &&
+            now.tv?.id == shown && now.tv?.quickEligible() == true &&
+            (now.prefs.locked || !lockedNow) && (!power || now.prefs.lockedPower)
+    }
+
+    // Unlocked, follow the app's volume key setting. Locked, require the separate opt-in.
+    private fun useVolume(keyCode: Int): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN)
+            return false
+        val s = session.remote.state.value
+        val enabled =
+            if (lockedNow) s.prefs.locked && s.prefs.lockedVolumeKeys else s.prefs.volumeKeys
+        return enabled && s.live && controlsAllowed(false, s.tv?.id)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!useVolume(keyCode)) return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0 || event.eventTime - lastVolume >= 140) {
+            lastVolume = event.eventTime
+            session.remote.send(
+                Command.Button(if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) Key.VOLUP else Key.VOLDOWN)
+            )
+        }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        useVolume(keyCode) || super.onKeyUp(keyCode, event)
 
     @Suppress("DEPRECATION")
     private fun configure(allowed: Boolean) {
@@ -50,12 +85,7 @@ open class CompactActivity : ComponentActivity() {
             }
             MaterialTheme(colorScheme = midnight) {
                 CompositionLocalProvider(LocalHaptics provides s.prefs.haptics) {
-                    Compact(s, remote, { finish() }) {
-                        val now = remote.state.value
-                        !isFinishing && attached && (hasWindowFocus() || now.confirmPower) &&
-                            now.tv?.id == s.tv?.id && now.tv?.quickEligible() == true &&
-                            (now.prefs.locked || !lockedNow) && (!it || now.prefs.lockedPower)
-                    }
+                    Compact(s, remote, { finish() }) { controlsAllowed(it, s.tv?.id) }
                 }
             }
         }

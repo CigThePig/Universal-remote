@@ -187,7 +187,7 @@ fun Sheet(
                         Option("Use phone volume keys", p.volumeKeys) {
                             remote.options(p.copy(volumeKeys = it))
                         }
-                        Copy("Volume keys work only while this app is in front and connected.")
+                        Copy("Volume keys work only while the remote or compact remote is in front and connected. Locked use has its own switch in Quick access.")
                         Eyebrow("Swipe sensitivity")
                         Choices(Sensitivity.entries.map { it.name }, p.sensitivity.name) {
                             remote.options(p.copy(sensitivity = Sensitivity.valueOf(it)))

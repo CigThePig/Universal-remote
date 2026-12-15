@@ -25,16 +25,22 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
     if (!ready) {
         Copy("Connect to a TV with secure pairing before setting up shortcuts.")
         if (p.locked || p.notification) Primary("Disable all quick access") {
-            remote.options(p.copy(locked=false, lockedPower=false, notification=false))
+            remote.options(p.copy(locked=false, lockedPower=false, lockedVolumeKeys=false, notification=false))
         }
         return
     }
     Eyebrow("Lock screen")
     Option("Allow while locked", p.locked) {
-        remote.options(p.copy(locked=it, lockedPower=false))
+        remote.options(p.copy(locked=it, lockedPower=false, lockedVolumeKeys=false))
     }
     Copy("Anyone holding your locked phone can use these TV controls. Your phone stays locked.")
-    if (p.locked) Option("Power in compact remote", p.lockedPower) { remote.options(p.copy(lockedPower=it)) }
+    if (p.locked) {
+        Option("Power in compact remote", p.lockedPower) { remote.options(p.copy(lockedPower=it)) }
+        Option("Phone volume keys in compact remote", p.lockedVolumeKeys) {
+            remote.options(p.copy(lockedVolumeKeys=it))
+        }
+        Copy("While locked, volume keys change the TV only with the compact remote open.")
+    }
     HorizontalDivider()
     Option("Remote notification", p.notification) { on ->
         if (on && Build.VERSION.SDK_INT >= 33 &&

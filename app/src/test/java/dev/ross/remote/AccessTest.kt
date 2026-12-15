@@ -14,7 +14,7 @@ class AccessTest {
     }
 
     @Test fun restartAndMigration() {
-        val prefs = Preferences(locked = true, notification = true, navigation = false, lifetime = Lifetime.Extended)
+        val prefs = Preferences(locked = true, notification = true, navigation = false, lifetime = Lifetime.Extended, lockedVolumeKeys = true)
         val encoded = Profiles(prefs = prefs).encode()
         assertEquals(prefs, Profiles.decode(encoded).prefs)
         val old = org.json.JSONObject(encoded).apply {
@@ -25,6 +25,8 @@ class AccessTest {
         assertTrue(migrated.navigation)
         assertEquals(Lifetime.Evening, migrated.lifetime)
         assertFalse(migrated.lockedPower)
+        old.remove("lockedVolume")
+        assertFalse(Profiles.decode(old.toString()).prefs.lockedVolumeKeys)
         assertFalse(Profiles.decode("broken").prefs.locked)
     }
 
