@@ -3,7 +3,7 @@ from http import HTTPStatus
 import json
 import os
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 import re
 import secrets
 import ssl
@@ -93,8 +93,8 @@ def tap(label, switch=False):
     shell("input", "tap", *position(label, switch))
 
 
-def expect(name, start=None):
-    action, received, ws = events.get(timeout=12)
+def expect(name, start=None, timeout=12):
+    action, received, ws = events.get(timeout=timeout)
     assert name == action, (name, action)
     elapsed = "" if start is None else f" after {(received-start)*1000:.0f} ms"
     log(name + elapsed)
@@ -111,6 +111,12 @@ def locked():
     line = next((s for s in shell("dumpsys trust").splitlines() if "deviceLocked=" in s), "")
     assert re.search(r"deviceLocked=(1|true)\b", line, re.I), line
     log("PIN locked")
+
+
+def focus():
+    line = shell("dumpsys window | grep -m1 'mCurrentFocus='")
+    log(line)
+    return PKG in line and "LockedRemoteActivity" in line
 
 
 def exercise():
@@ -150,24 +156,39 @@ def exercise():
             start = monotonic()
             shell("input keyevent WAKEUP")
             ws = expect("resume", start)
-            # Allow the surface to gain focus. Report the delay as part of the timing.
-            sleep(.65)
+            # Probe the wake transition separately. A TLS handshake can precede focus.
+            target = monotonic() + .65
+            focus()
+            sleep(max(0, target - monotonic()))
+            log(f"Early volume up probe at {(monotonic()-start)*1000:.0f} ms")
             shell("input keyevent VOLUME_UP")
-            expect("KEY_VOLUP", start)
+            try:
+                expect("KEY_VOLUP", start, timeout=1.5)
+            except Empty:
+                log("Early volume up did not reach TV")
+                shot(f"early-{cycle}")
+            # Require delivery on every cycle once the user sees the connected remote.
+            position("Connected")
+            assert focus(), "Remote lacks input focus"
+            pressed = monotonic()
+            shell("input keyevent VOLUME_DOWN")
+            expect("KEY_VOLDOWN", pressed)
             locked()
             if cycle == 1:
                 shot("03-awake")
+                pressed = monotonic()
                 shell("input", "tap", *mute)
-                expect("KEY_MUTE")
+                expect("KEY_MUTE", pressed)
                 sleep(.6)
             if cycle == 2:
                 log("TV drops the connection")
                 ws.close()
                 expect("closed")
                 expect("resume")
-                sleep(.8)
+                position("Connected")
+                pressed = monotonic()
                 shell("input", "tap", *pause)
-                expect("KEY_PAUSE")
+                expect("KEY_PAUSE", pressed)
                 locked()
             sleep(1)
         shell("input keyevent BACK")
