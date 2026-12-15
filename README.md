@@ -2,9 +2,9 @@
 
 A native Android remote for Samsung TVs on a home network. No sign-in, ads, analytics, subscriptions or cloud relay. This test build targets the Tizen WebSocket family, generally 2016 and newer. Older PIN-pairing sets and pre-Tizen protocols are outside this build.
 
-**Android 8.0+ · target Android 17 · `dev.ross.remote` · 0.1.0-rc5**
+**Android 8.0+ · target Android 17 · `dev.ross.remote` · 0.1.0-rc5.1**
 
-[Download RC5](https://github.com/CigThePig/Universal-remote/releases/download/v0.1.0-rc5/UniversalRemote-0.1.0-rc5.apk) · [Install and try it](TESTING.md) · [Screens and recordings](https://github.com/CigThePig/Universal-remote/releases/tag/v0.1.0-rc5) · [Signing](SIGNING.md)
+[Download RC5.1](https://github.com/CigThePig/Universal-remote/releases/download/v0.1.0-rc5.1/UniversalRemote-0.1.0-rc5.1.apk) · [Install and try it](TESTING.md) · [Screens and recordings](https://github.com/CigThePig/Universal-remote/releases/tag/v0.1.0-rc5.1) · [Signing](SIGNING.md)
 
 **Keep RC4 installed.** The public test build uses `dev.ross.remote.rc5` for side-by-side installation. It needs a separate pairing. Local and owner-signed builds keep the original package.
 
@@ -17,7 +17,7 @@ A native Android remote for Samsung TVs on a home network. No sign-in, ads, anal
 
 On December 14, 2026 the owner demonstrated discovery, approval, persistent pairing, standard controls, app launch, text, shutdown and wake in RC2 on a Wi-Fi Samsung UN55NU7100 (2018, Android 17 phone, secure port 8002). Power On with Mobile and First Time Only helped. HTTPS worked best for this TV. On Samsung One UI with Android 17 the owner could use the RC3 notification, but opening the compact remote required an unlock. The owner opened RC4 from the notification without unlocking. Reaching the shade was too slow, and neither widget was listed by the stock Galaxy picker.
 
-## RC5 access options
+## RC5.1 access options
 
 * Leave the compact remote in front during a show. The activity releases its session when stopped and reconnects on return. No wake lock, overlay or background listener. Close it to return to keyguard.
 * The optional TV Quick launcher opens only the restricted remote. It accepts no commands from callers. Try a [Galaxy corner](https://www.samsung.com/us/support/answer/ANS10001362/) or [side button](https://www.samsung.com/ae/support/mobile-devices/customizing-the-side-button-on-my-samsung-phone/). The system can require authentication first.

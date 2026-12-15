@@ -134,7 +134,10 @@ open class CompactActivity : ComponentActivity() {
             }
             BackHandler(enabled = !s.confirmPower) { finish() }
             MaterialTheme(colorScheme = if (dark) midnight else pearl) {
-                CompositionLocalProvider(LocalHaptics provides s.prefs.haptics) {
+                CompositionLocalProvider(
+                    LocalHaptics provides s.prefs.haptics,
+                    LocalContentColor provides colors.onSurface,
+                ) {
                     Compact(s, remote, { finish() }, feedback, ::dispatch) { controlsAllowed(it, initial.tv?.id) }
                 }
             }
