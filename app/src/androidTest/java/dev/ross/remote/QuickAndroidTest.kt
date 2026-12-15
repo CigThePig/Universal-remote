@@ -57,7 +57,7 @@ class QuickAndroidTest {
 
     private fun systemLabel(text: String) =
         inst.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull {
-            it.isVisibleToUser && it.packageName == "com.android.systemui" && it.text?.toString() == text
+            it.isVisibleToUser && it.packageName in setOf("com.android.systemui", "dev.ross.remote") && it.text?.toString() == text
         }
 
     private fun tapLabel(text: String): Boolean {
@@ -123,10 +123,15 @@ class QuickAndroidTest {
         shell("input keyevent 223")
         until("secure keyguard did not lock") { km.isDeviceLocked }
         shell("input keyevent 224")
-        // On API 37 the panel command can leave keyguard showing only the clock.
-        // Pull down from the left edge like a user on the fixed Pixel 6 profile.
-        shell("input swipe 250 16 250 1980 470")
-        shot("15-pulldown")
+        // The API 37 Pixel 6 image (1080x2400 at 480 dpi) shows a notification
+        // shelf under the clock. A swipe from the status bar opens tiles instead.
+        shot("15-keyguard")
+        shell("input tap 166 645")
+        shot("15-shelf")
+        if (systemLabel("OK") == null && systemLabel("TV remote") == null) {
+            shell("input swipe 225 655 225 1800 440")
+            shot("15-pulldown")
+        }
         if (systemLabel("OK") == null && systemLabel("TV remote") != null) {
             // Expand this card using a downward gesture from its title.
             val bounds = android.graphics.Rect()
@@ -184,7 +189,9 @@ class QuickAndroidTest {
             shell("input swipe 250 16 250 1980 470")
             assertTrue(km.isDeviceLocked)
             val watch = inst.addMonitor(LockedRemoteActivity::class.java.name, null, false)
-            shell("cmd statusbar click-tile dev.ross.remote/.RemoteTile")
+            shot("15-tile")
+            // First cell on this disposable profile, verified from the system panel capture.
+            shell("input tap 160 770")
             val result = inst.waitForMonitorWithTimeout(watch, 4500)
             inst.removeMonitor(watch)
             shell("cmd statusbar collapse")
