@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -14,6 +16,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+// Keeps the app whose launch options are open across activity recreation.
+private val AppLinkSaver =
+    Saver<AppLink?, ArrayList<Any>>(
+        save = { app -> app?.let { arrayListOf(it.id, it.name, it.deep) } },
+        restore = { AppLink(it[0] as String, it[1] as String, it[2] as Boolean) },
+    )
 
 @Composable
 fun Sheet(
@@ -27,7 +36,8 @@ fun Sheet(
     val p = s.prefs
     val c = colors
     fun hit(key: Key) = remote.send(Command.Button(key))
-    var selected by remember(panel, tv?.id) { mutableStateOf<AppLink?>(null) }
+    var selected by
+        rememberSaveable(panel, tv?.id, stateSaver = AppLinkSaver) { mutableStateOf<AppLink?>(null) }
     val title =
         when (panel) {
             Panel.MORE -> "More controls"

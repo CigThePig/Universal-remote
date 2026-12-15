@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
@@ -66,7 +67,7 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
     Primary("Open compact remote") { c.startActivity(QuickAccess.compact(c,"preview")) }
     Eyebrow("More shortcuts")
     if (Build.VERSION.SDK_INT >= 33) {
-        var hint by remember { mutableStateOf("") }
+        var hint by rememberSaveable { mutableStateOf("") }
         OutlinedButton(onClick = {
             c.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
                 ComponentName(c, RemoteTile::class.java), "TV remote", Icon.createWithResource(c,R.drawable.ic_quick),

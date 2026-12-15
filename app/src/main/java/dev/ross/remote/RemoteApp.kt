@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,7 +83,7 @@ fun RemoteApp(remote: RemoteController, requestAccess: () -> Unit) {
             LocalHaptics provides s.prefs.haptics,
             LocalContentColor provides colors.onSurface,
         ) {
-            var panel by remember(s.tv?.id, s.setup) { mutableStateOf<Panel?>(null) }
+            var panel by rememberSaveable(s.tv?.id, s.setup) { mutableStateOf<Panel?>(null) }
             val show: (Panel) -> Unit = { panel = it }
             val close: () -> Unit = { panel = null }
             val c = colors
@@ -173,8 +174,8 @@ fun Primary(label: String, enabled: Boolean = true, action: () -> Unit) {
 
 @Composable
 private fun Setup(s: State, remote: RemoteController, request: () -> Unit, show: (Panel) -> Unit) {
-    var ip by remember { mutableStateOf("") }
-    var manual by remember { mutableStateOf(false) }
+    var ip by rememberSaveable { mutableStateOf("") }
+    var manual by rememberSaveable { mutableStateOf(false) }
     val c = colors
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 18.dp),

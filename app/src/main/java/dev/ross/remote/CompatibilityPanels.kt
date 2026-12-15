@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,14 +32,14 @@ private fun Hint(text: String) {
 @Composable
 fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (AppLink) -> Unit) {
     val tv = s.tv ?: return
-    var tab by remember { mutableStateOf("On TV") }
-    var custom by remember { mutableStateOf("") }
-    var alias by remember { mutableStateOf("") }
-    var managing by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf("On TV") }
+    var custom by rememberSaveable { mutableStateOf("") }
+    var alias by rememberSaveable { mutableStateOf("") }
+    var managing by rememberSaveable { mutableStateOf(false) }
     fun open(app: AppLink) {
         if (managing) { remote.clearAppMessage(); choose(app) } else remote.launchApp(app)
     }
-    var limit by remember { mutableIntStateOf(16) }
+    var limit by rememberSaveable { mutableIntStateOf(16) }
     LaunchedEffect(s.live) {
         if (s.live && s.apps == null && !s.requesting) remote.send(Command.Apps)
     }
@@ -167,7 +168,7 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
 @Composable
 fun LaunchOptions(app: AppLink, s: State, remote: RemoteController, back: () -> Unit) {
     val tv = s.tv ?: return
-    var method by remember { mutableStateOf(tv.preferred(app)) }
+    var method by rememberSaveable { mutableStateOf(tv.preferred(app)) }
     val favorite = tv.favorites.any { it.id == app.id }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Action("Apps list", icon = Glyph.LEFT, click = back)
@@ -239,8 +240,9 @@ fun LaunchOptions(app: AppLink, s: State, remote: RemoteController, back: () -> 
 
 @Composable
 fun TextPanel(s: State, remote: RemoteController) {
-    var value by remember(s.live) { mutableStateOf("") }
-    var finish by remember { mutableStateOf(true) }
+    // Survives rotation. Leaving the panel or a disconnect still clears the draft.
+    var value by rememberSaveable(s.live) { mutableStateOf("") }
+    var finish by rememberSaveable { mutableStateOf(true) }
     Hint(
         if (s.ime) "TV keyboard detected. Keep the field focused."
         else "No active TV keyboard reported."
@@ -345,7 +347,7 @@ fun WakeSettings(tv: Tv, remote: RemoteController) {
     )
     if (tv.wifiMac.isNotEmpty()) Copy("Wi-Fi  ·  ${tv.wifiMac}")
     if (tv.wiredMac.isNotEmpty()) Copy("Ethernet  ·  ${tv.wiredMac}")
-    var address by remember(tv.mac, tv.manualMac) { mutableStateOf(tv.mac) }
+    var address by rememberSaveable(tv.mac, tv.manualMac) { mutableStateOf(tv.mac) }
     OutlinedTextField(
         address,
         { if (it.length <= 17) address = it },
