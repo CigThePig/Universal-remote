@@ -141,7 +141,27 @@ class QuickAndroidTest {
         shot("15-locked-shade")
         assertTrue(km.isDeviceLocked)
         val evidence = File(app.getExternalFilesDir(null),"screens/interactions.txt")
-        val clicked = tapLabel("OK")
+        // System UI can hide its accessibility tree on secure lock screens.
+        // Locate only our mint OK button on the fixed CI display from the
+        // actual capture, allowing vertical movement from other notifications.
+        val capture = android.graphics.BitmapFactory.decodeFile(
+            File(app.getExternalFilesDir(null),"screens/15-locked-shade.png").path)
+        val center = if (capture.width == 1080 && capture.height == 2400)
+            (700..1940).firstOrNull { y ->
+                listOf(550, 690).all { x ->
+                    listOf(-40,0,40).all { d ->
+                        val color = capture.getPixel(x,y+d)
+                        android.graphics.Color.red(color) in 145..185 &&
+                            android.graphics.Color.green(color) > 225 &&
+                            android.graphics.Color.blue(color) in 190..230
+                    }
+                }
+            }?.plus(12) else null
+        capture.recycle()
+        val clicked = if (center != null) {
+            shell("input tap 623 $center")
+            true
+        } else tapLabel("OK")
         Thread.sleep(700)
         evidence.writeText("System UI OK tapped=$clicked, dispatched=${sent.contains(Command.Button(Key.ENTER))}\n")
         if (!sent.contains(Command.Button(Key.ENTER))) {
@@ -175,8 +195,15 @@ class QuickAndroidTest {
         val lockedMonitor = inst.addMonitor(LockedRemoteActivity::class.java.name, null, false)
         // A decorated expanded notification uses the header to collapse.
         // Tap the actual content intent area of its collapsed system template.
-        val header = systemLabel("OK") != null && tapLabel("Universal Remote")
-        val tapped = tapLabel("Tap to open · Expand for controls") || tapLabel("TV remote")
+        val header = if (center != null) {
+            shell("input tap 945 ${center-267}")
+            shot("15-collapsed")
+            true
+        } else systemLabel("OK") != null && tapLabel("Universal Remote")
+        val tapped = if (center != null) {
+            shell("input tap 528 ${center-202}")
+            true
+        } else tapLabel("Tap to open · Expand for controls") || tapLabel("TV remote")
         val fromShade = inst.waitForMonitorWithTimeout(lockedMonitor, 4000)
         inst.removeMonitor(lockedMonitor)
         evidence.appendText("Notification header=$header content=$tapped, opened=${fromShade != null}\n")
@@ -186,12 +213,13 @@ class QuickAndroidTest {
         val tileLocked = if (fromShade == null) {
             shell("input keyevent 223")
             shell("input keyevent 224")
-            shell("input swipe 250 16 250 1980 470")
+            Thread.sleep(1800)
+            shell("input tap 166 645")
             assertTrue(km.isDeviceLocked)
             val watch = inst.addMonitor(LockedRemoteActivity::class.java.name, null, false)
             shot("15-tile")
             // First cell on this disposable profile, verified from the system panel capture.
-            shell("input tap 160 770")
+            shell("input tap 160 236")
             val result = inst.waitForMonitorWithTimeout(watch, 4500)
             inst.removeMonitor(watch)
             shell("cmd statusbar collapse")
