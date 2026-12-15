@@ -55,9 +55,13 @@ class QuickAndroidTest {
         assertTrue(message,test())
     }
 
+    private fun systemLabel(text: String) =
+        inst.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull {
+            it.isVisibleToUser && it.packageName == "com.android.systemui" && it.text?.toString() == text
+        }
+
     private fun tapLabel(text: String): Boolean {
-        val node = inst.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)
-            ?.firstOrNull { it.isVisibleToUser && it.text?.toString() == text } ?: return false
+        val node = systemLabel(text) ?: return false
         val bounds = android.graphics.Rect()
         node.getBoundsInScreen(bounds)
         shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
@@ -119,7 +123,16 @@ class QuickAndroidTest {
         shell("input keyevent 223")
         until("secure keyguard did not lock") { km.isDeviceLocked }
         shell("input keyevent 224")
-        shell("cmd statusbar expand-notifications")
+        // On API 37 the panel command can leave keyguard showing only the clock.
+        // Pull down from the left edge like a user on the fixed Pixel 6 profile.
+        shell("input swipe 250 16 250 1980 470")
+        shot("15-pulldown")
+        if (systemLabel("OK") == null && systemLabel("TV remote") != null) {
+            // Expand this card using a downward gesture from its title.
+            val bounds = android.graphics.Rect()
+            systemLabel("TV remote")?.getBoundsInScreen(bounds)
+            if (!bounds.isEmpty) shell("input swipe 520 ${bounds.centerY()} 520 ${bounds.centerY()+650} 520")
+        }
         shot("15-locked-shade")
         assertTrue(km.isDeviceLocked)
         val evidence = File(app.getExternalFilesDir(null),"screens/interactions.txt")
@@ -157,14 +170,34 @@ class QuickAndroidTest {
         val lockedMonitor = inst.addMonitor(LockedRemoteActivity::class.java.name, null, false)
         // A decorated expanded notification uses the header to collapse.
         // Tap the actual content intent area of its collapsed system template.
-        val header = tapLabel("Universal Remote")
+        val header = systemLabel("OK") != null && tapLabel("Universal Remote")
         val tapped = tapLabel("Tap to open · Expand for controls") || tapLabel("TV remote")
         val fromShade = inst.waitForMonitorWithTimeout(lockedMonitor, 4000)
         inst.removeMonitor(lockedMonitor)
         evidence.appendText("Notification header=$header content=$tapped, opened=${fromShade != null}\n")
         shell("cmd statusbar collapse")
         assertTrue(km.isDeviceLocked)
-        val compact = fromShade ?: inst.startActivitySync(QuickAccess.compact(app,"notification"))
+        // Independently test the real TileService while already PIN locked.
+        val tileLocked = if (fromShade == null) {
+            shell("input keyevent 223")
+            shell("input keyevent 224")
+            shell("input swipe 250 16 250 1980 470")
+            assertTrue(km.isDeviceLocked)
+            val watch = inst.addMonitor(LockedRemoteActivity::class.java.name, null, false)
+            shell("cmd statusbar click-tile dev.ross.remote/.RemoteTile")
+            val result = inst.waitForMonitorWithTimeout(watch, 4500)
+            inst.removeMonitor(watch)
+            shell("cmd statusbar collapse")
+            evidence.appendText("Locked tile opened=${result != null}\n")
+            result
+        } else null
+        assertTrue(km.isDeviceLocked)
+        val compact = fromShade ?: tileLocked ?: inst.startActivitySync(QuickAccess.compact(app,"notification"))
+        evidence.appendText("Launch source=" + when {
+            fromShade != null -> "system notification"
+            tileLocked != null -> "system tile"
+            else -> "instrumentation only"
+        } + "\n")
         until("cold activity not above keyguard") { compact.hasWindowFocus() && remote.state.value.live }
         shot("16-locked")
         assertTrue(km.isDeviceLocked)

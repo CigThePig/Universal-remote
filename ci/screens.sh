@@ -44,6 +44,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "$(adb shell getprop ro.product.model | t
   adb shell pm grant dev.ross.remote android.permission.POST_NOTIFICATIONS
   adb shell locksettings set-pin 4286
   adb shell settings put secure lock_screen_show_notifications 1
+  adb shell settings put secure lock_screen_show_silent_notifications 1
   adb shell settings put secure lock_screen_allow_private_notifications 1
   adb shell settings put secure lock_screen_lock_after_timeout 0
   adb shell screenrecord --time-limit 115 --bit-rate 2200000 /sdcard/quick.mp4 &
