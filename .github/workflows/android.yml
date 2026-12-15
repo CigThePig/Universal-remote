@@ -52,7 +52,12 @@ jobs:
           mkdir package
           tools="$ANDROID_HOME/build-tools/36.0.0"
           apk="package/UniversalRemote-0.1.0-rc3.apk"
-          "$tools/apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          # A private, job-local test identity. Household builds are signed separately.
+          export TEMP_PASS="$(openssl rand -hex 32)"
+          keystore="$RUNNER_TEMP/test.p12"
+          trap 'rm -f "$keystore"' EXIT
+          keytool -genkeypair -alias test -storetype PKCS12 -keystore "$keystore" -storepass:env TEMP_PASS -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Universal Remote Test"
+          "$tools/apksigner" sign --ks "$keystore" --ks-pass env:TEMP_PASS --ks-key-alias test --key-pass env:TEMP_PASS --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > /tmp/badging
           grep -E "^package:|sdkVersion|targetSdkVersion|uses-permission:" /tmp/badging

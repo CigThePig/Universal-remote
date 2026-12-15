@@ -5,7 +5,8 @@ adb install -r package/UniversalRemote-0.1.0-rc3.apk
 adb shell am start -W -n dev.ross.remote/.MainActivity | tee screens-startup.txt
 sleep 2
 adb shell dumpsys meminfo dev.ross.remote | grep 'TOTAL PSS' || true
-adb shell am force-stop dev.ross.remote
+grep -q "Status: ok" screens-startup.txt
+adb uninstall dev.ross.remote
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 for density in 420 480; do
@@ -36,7 +37,13 @@ done
 if [[ "${GITHUB_ACTIONS:-}" == true && "$(adb shell getprop ro.product.model | tr -d '\r')" != "" && "$(adb get-serialno)" == emulator-* ]]; then
   adb shell pm grant dev.ross.remote android.permission.POST_NOTIFICATIONS
   adb shell locksettings set-pin 4286
+  adb shell settings put secure lock_screen_lock_after_timeout 0
+  adb shell screenrecord --time-limit 65 --bit-rate 2200000 /sdcard/quick.mp4 &
+  quick=$!
   adb shell am instrument -w -e secureEmulator yes -e class dev.ross.remote.QuickAndroidTest dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee screens/secure.txt
+  adb shell "pkill -INT -x screenrecord" || true
+  wait "$quick" || true
+  adb pull /sdcard/quick.mp4 screens/quick.mp4 || true
   adb pull /sdcard/Android/data/dev.ross.remote/files/screens/. screens/480dpi/ || true
   grep -q 'OK (1 test)' screens/secure.txt
 else
