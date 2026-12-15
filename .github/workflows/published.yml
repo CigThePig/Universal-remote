@@ -1,0 +1,37 @@
+name: Published APK on a simulated home network
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/samsung-android']
+    paths: ['ci/published.py', '.github/workflows/published.yml']
+permissions:
+  contents: read
+jobs:
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch the published APK without rebuilding
+        run: |
+          curl -fsSL --retry 3 https://github.com/CigThePig/Universal-remote/releases/download/v0.1.0-rc5.1/UniversalRemote-0.1.0-rc5.1.apk -o published.apk
+          echo '120ac0c051438d4031434da2ead2708ecaad87db29ef33bf740e1ea8fea87a8f  published.apk' | sha256sum -c -
+          python3 -m pip install --quiet websockets==16.0
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '37.0'
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          script: python3 -u ci/published.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: Published-network
+          path: network/
