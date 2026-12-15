@@ -93,6 +93,17 @@ sealed interface Command {
     data object Finish : Command
 }
 
+// Diagnostic name for the session history. Never includes typed text or app titles.
+val Command.label: String
+    get() =
+        when (this) {
+            is Command.Button -> key.label
+            is Command.Type -> if (finish) "Text + input end" else "Text only"
+            Command.Finish -> "Input end"
+            is Command.Launch -> "Launch"
+            Command.Apps -> "App list"
+        }
+
 sealed interface Event {
     class Ready(val token: String?) : Event
 

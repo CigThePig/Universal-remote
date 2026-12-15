@@ -71,12 +71,10 @@ class ControllerTest {
                     calls.add(tv.id to it)
                     if (it == Command.Apps && !quiet)
                         emit(Signal.Received(Event.Apps(listOf(AppLink("first", "First")))))
-                    else if (it is Command.Button && it.key == Key.POWER) {
-                        emit(Signal.Queued("Power"))
-                        if (shutdown) throw java.io.IOException()
-                    } else if (it is Command.Button && it.key.label.length == 1)
-                        emit(Signal.Queued(it.key.label))
-                    else emit(Signal.Queued("Key"))
+                    else {
+                        emit(Signal.Queued(it))
+                        if (shutdown && it == Command.Button(Key.POWER)) throw java.io.IOException()
+                    }
                 }
             }
         }
@@ -109,7 +107,7 @@ class ControllerTest {
         assertEquals(listOf("second" to Command.Button(Key.HOME)), calls)
         assertEquals(2, store.profiles.TVs.size)
         assertTrue(remote.state.value.tv!!.results.isEmpty())
-        assertTrue(remote.state.value.history.any { it.endsWith("Key queued") })
+        assertTrue(remote.state.value.history.any { it.endsWith("Home queued") })
         remote.mark("Navigation", "Passed")
         assertEquals("Passed", store.profiles.TVs.first().results["Navigation"])
         remote.forget()

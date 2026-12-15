@@ -740,54 +740,7 @@ class RemoteController(
                                             )
                                         else -> Unit
                                     }
-                                is Signal.Queued -> {
-                                    log(
-                                        if (signal.label.singleOrNull()?.isDigit() == true)
-                                            "Number key queued"
-                                        else "${signal.label} queued"
-                                    )
-                                    when (signal.label) {
-                                        Key.POWER.label -> {
-                                            powerAt = clock()
-                                            s =
-                                                s.copy(
-                                                    recentPowerOff = true,
-                                                    displayHint =
-                                                        "Power requested. Check the TV.",
-                                                )
-                                            offHint?.cancel()
-                                            offHint =
-                                                scope.launch {
-                                                    delay(15000)
-                                                    s =
-                                                        s.copy(
-                                                            recentPowerOff = false,
-                                                            displayHint = "",
-                                                        )
-                                                }
-                                        }
-                                        Key.POWERON.label -> {
-                                            powerAt = 0
-                                            s =
-                                                s.copy(
-                                                    displayHint =
-                                                        "Turning on… Check the TV."
-                                                )
-                                            notice("Screen on requested. Check the display.")
-                                        }
-                                        "Launch" ->
-                                            if (awaitingSocketReply)
-                                                s =
-                                                    s.copy(
-                                                        appMessage =
-                                                            "Request sent. Check your TV."
-                                                    )
-                                        "Text + input end",
-                                        "Text only",
-                                        "Input end" ->
-                                            notice("Check the selected TV field.")
-                                    }
-                                }
+                                is Signal.Queued -> queued(signal.command)
                                 is Signal.End -> failure = signal.reason
                             }
                         }
@@ -865,6 +818,35 @@ class RemoteController(
                     since = clock()
                 }
             }
+    }
+
+    // React to what the socket accepted. Queued never proves the TV acted on it.
+    private fun queued(cmd: Command) {
+        val key = (cmd as? Command.Button)?.key
+        log(
+            if (key?.label?.singleOrNull()?.isDigit() == true) "Number key queued"
+            else "${cmd.label} queued"
+        )
+        when {
+            key == Key.POWER -> {
+                powerAt = clock()
+                s = s.copy(recentPowerOff = true, displayHint = "Power requested. Check the TV.")
+                offHint?.cancel()
+                offHint =
+                    scope.launch {
+                        delay(15000)
+                        s = s.copy(recentPowerOff = false, displayHint = "")
+                    }
+            }
+            key == Key.POWERON -> {
+                powerAt = 0
+                s = s.copy(displayHint = "Turning on… Check the TV.")
+                notice("Screen on requested. Check the display.")
+            }
+            cmd is Command.Launch ->
+                if (awaitingSocketReply) s = s.copy(appMessage = "Request sent. Check your TV.")
+            cmd is Command.Type || cmd == Command.Finish -> notice("Check the selected TV field.")
+        }
     }
 
     private fun fail(error: Failure, tv: Tv) {

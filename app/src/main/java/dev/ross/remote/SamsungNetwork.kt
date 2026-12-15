@@ -36,7 +36,7 @@ sealed interface Signal {
 
     data class Received(val event: Event) : Signal
 
-    data class Queued(val label: String) : Signal
+    data class Queued(val command: Command) : Signal
 
     data class End(val reason: Failure) : Signal
 }
@@ -278,18 +278,7 @@ internal constructor(
                                                                 return@collect
                                                             }
                                                         }
-                                                        val label =
-                                                            when (cmd) {
-                                                                is Command.Button -> cmd.key.label
-                                                                is Command.Type ->
-                                                                    if (cmd.finish)
-                                                                        "Text + input end"
-                                                                    else "Text only"
-                                                                Command.Finish -> "Input end"
-                                                                is Command.Launch -> "Launch"
-                                                                Command.Apps -> "App list"
-                                                            }
-                                                        trySend(Signal.Queued(label))
+                                                        trySend(Signal.Queued(cmd))
                                                         delay(110)
                                                     }
                                                 }

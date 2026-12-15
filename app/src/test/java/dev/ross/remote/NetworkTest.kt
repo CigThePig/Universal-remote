@@ -131,7 +131,7 @@ class NetworkTest {
             assertNull(server.takeRequest().url.queryParameter("token"))
             assertNull(events.filterIsInstance<Signal.Connected>().single().token)
             assertEquals(listOf("Press", "Release", "Click"), frames)
-            assertTrue(events.contains(Signal.Queued("Home")))
+            assertTrue(events.contains(Signal.Queued(Command.Button(Key.HOME))))
             assertTrue(events.contains(Signal.Received(Event.Error)))
             assertEquals(Signal.End(Failure.CLOSED), events.last())
         }
