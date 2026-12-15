@@ -95,7 +95,8 @@ internal object QuickAccess {
         val actions = volume.associateWith { command(c, it, ticket) }
         if (settings.locked) {
             val row = RemoteViews(c.packageName, R.layout.instant)
-            row.setOnClickPendingIntent(R.id.open, open(c, "notification"))
+            // Leave the TV label to the system content intent. Nested activity
+            // launches can be blocked even when the card itself is actionable.
             strip.forEach { (id, key) -> row.setOnClickPendingIntent(id, actions.getValue(key)) }
             b.setStyle(Notification.DecoratedCustomViewStyle()).setCustomContentView(row)
         }

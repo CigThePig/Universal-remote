@@ -1,6 +1,11 @@
 package dev.ross.remote
 
 import android.app.*
+import android.service.controls.Control
+import android.service.controls.actions.CommandAction
+import android.service.controls.actions.ControlAction
+import java.util.concurrent.Flow.Subscriber
+import java.util.concurrent.Flow.Subscription
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
@@ -21,7 +26,7 @@ class QuickAndroidTest {
     private val sent = CopyOnWriteArrayList<Command>()
     private val tv = Tv("192.168.1.45","demo","Room fixture",pin="test-pin")
     private val memory = object : Store {
-        override var profiles = Profiles(listOf(tv),Preferences(locked=true,lockedVolumeKeys=true,shortcutIcon=true,deviceControls=true,notification=true,lifetime=Lifetime.Extended))
+        override var profiles = Profiles(listOf(tv),Preferences(appearance=Appearance.Dark,locked=true,lockedVolumeKeys=true,shortcutIcon=true,deviceControls=true,notification=true,lifetime=Lifetime.Extended))
         override suspend fun token(tv: Tv) = "fixture-token"
         override suspend fun saveToken(tv: Tv, token: String?) {}
     }
@@ -36,9 +41,9 @@ class QuickAndroidTest {
         }
     }
 
-    private fun shell(cmd: String) {
+    private fun shell(cmd: String, settleMs: Long = 1100) {
         ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(cmd)).use { it.readBytes() }
-        Thread.sleep(1100)
+        Thread.sleep(settleMs)
     }
 
     private fun shot(name: String) {
@@ -74,6 +79,29 @@ class QuickAndroidTest {
         val bounds = android.graphics.Rect()
         node?.getBoundsInScreen(bounds)
         shell(if (bounds.isEmpty) "input tap $x $y" else "input tap ${bounds.centerX()} ${bounds.centerY()}")
+    }
+
+    private fun controls(catalog: TvCatalog, ids: List<String>?): List<Control> {
+        val values = CopyOnWriteArrayList<Control>()
+        val done = CompletableDeferred<Unit>()
+        catalog.publisher(ids).subscribe(object : Subscriber<Control> {
+            lateinit var subscription: Subscription
+            override fun onSubscribe(s: Subscription) {
+                subscription = s
+                s.request(1)
+            }
+            override fun onNext(item: Control) {
+                values.add(item)
+                if (ids != null && values.size == ids.size) {
+                    subscription.cancel()
+                    done.complete(Unit)
+                } else subscription.request(1)
+            }
+            override fun onError(t: Throwable) { done.completeExceptionally(t) }
+            override fun onComplete() { done.complete(Unit) }
+        })
+        runBlocking { withTimeout(5000) { done.await() } }
+        return values
     }
 
     @Test fun secureShortcuts() {
@@ -127,6 +155,16 @@ class QuickAndroidTest {
         widget.recycle()
         val service = android.content.ComponentName(app, TvControls::class.java)
         assertEquals("android.permission.BIND_CONTROLS", app.packageManager.getServiceInfo(service,0).permission)
+        val catalog = TvCatalog(app, scope)
+        val listed = controls(catalog, null)
+        assertEquals(5, listed.size)
+        assertTrue(listed.none { it.title.contains(tv.name) || it.controlId.contains(tv.ip) })
+        val favorites = controls(catalog, listed.map { it.controlId })
+        assertTrue(favorites.all { it.status == Control.STATUS_OK && !it.isAuthRequired })
+        assertEquals(Control.STATUS_DISABLED, controls(catalog, listOf("expired")).single().status)
+        inst.runOnMainSync { catalog.requestMute() }
+        shot("14-device-request")
+        if (!tapLabel("Add") && !full.hasWindowFocus()) shell("input keyevent 4")
         // Put the real tile on the first page of the disposable emulator's system panel.
         shell("cmd statusbar add-tile dev.ross.remote/.RemoteTile")
         shell("cmd statusbar expand-settings")
@@ -216,10 +254,15 @@ class QuickAndroidTest {
             true
         } else systemLabel("OK") != null && tapLabel("Universal Remote")
         val tapped = if (center != null) {
-            shell("input tap 310 ${center-202}")
+            val previous = sent.size
+            shell("input tap 644 ${center-187}")
+            val muted = sent.drop(previous).contains(Command.Button(Key.MUTE))
+            evidence.appendText("Collapsed System UI Mute dispatched=$muted\n")
+            assertTrue(km.isDeviceLocked)
+            if (lockedMonitor.hits == 0) shell("input tap 340 ${center-187}")
             true
         } else tapLabel("Tap to open · Expand for controls") || tapLabel("TV remote")
-        val fromShade = inst.waitForMonitorWithTimeout(lockedMonitor, 4000)
+        val fromShade = inst.waitForMonitorWithTimeout(lockedMonitor, 2500)
         inst.removeMonitor(lockedMonitor)
         evidence.appendText("Notification header=$header content=$tapped, opened=${fromShade != null}\n")
         shell("cmd statusbar collapse")
@@ -258,17 +301,20 @@ class QuickAndroidTest {
         shell("input keyevent 223")
         until("screen off retained socket") { !remote.state.value.live }
         val start = android.os.SystemClock.elapsedRealtime()
-        shell("input keyevent 224")
+        shell("input keyevent 224", 0)
         until("return to remote") { compact.hasWindowFocus() && remote.state.value.live }
         val elapsed = android.os.SystemClock.elapsedRealtime() - start
         assertTrue(km.isDeviceLocked)
-        shot("16-wake")
+        // Wait for a visible window before injecting the first physical key.
+        inst.waitForIdleSync()
         val afterWake = sent.size
-        shell("input keyevent 24")
+        shell("input keyevent 24", 0)
         until("volume after wake") { sent.drop(afterWake).contains(Command.Button(Key.VOLUP)) }
+        val first = android.os.SystemClock.elapsedRealtime() - start
+        shot("16-wake")
         shell("input keyevent --longpress 25")
         until("volume down") { sent.drop(afterWake).contains(Command.Button(Key.VOLDOWN)) }
-        evidence.appendText("Wake to ready <= ${elapsed}ms including shell delay. Locked. Keys: ${sent.drop(afterWake)}\n")
+        evidence.appendText("Wake to ready ${elapsed}ms, through volume at simulated TV ${first}ms including input injection and polling. Locked. Keys: ${sent.drop(afterWake)}\n")
         tapControl("Hide navigation", 219, 1830)
         inst.runOnMainSync { remote.options(memory.profiles.prefs.copy(appearance=Appearance.Light)) }
         shot("16-essentials")
@@ -282,7 +328,7 @@ class QuickAndroidTest {
         assertTrue(km.isDeviceLocked)
         until("socket still held") { !remote.state.value.live }
         shot("17-closed")
-        val launcher = Intent.makeMainActivity(android.content.ComponentName(app, TvShortcut::class.java))
+        val launcher = Intent.makeMainActivity(android.content.ComponentName(app, TvShortcut::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val shortcut = inst.startActivitySync(launcher)
         until("shortcut above lock") { shortcut.hasWindowFocus() && remote.state.value.live }
         shot("18-shortcut")
@@ -291,11 +337,15 @@ class QuickAndroidTest {
         until("shortcut released") { !remote.state.value.live }
         val pauseId = remote.state.value.controlIds().entries.single { it.value == Key.PAUSE }.key
         val controlCount = sent.size
-        runBlocking(Dispatchers.Main) {
-            assertTrue(app.session!!.quick(Key.PAUSE, null, false, pauseId))
-            assertFalse(app.session!!.quick(Key.MUTE, null, false, pauseId))
+        fun action(templateId: String): Int {
+            val result = CompletableDeferred<Int>()
+            catalog.perform(pauseId, CommandAction(templateId)) { result.complete(it) }
+            return runBlocking { withTimeout(6000) { result.await() } }
         }
+        assertEquals(ControlAction.RESPONSE_FAIL, action("invalid"))
+        assertEquals(ControlAction.RESPONSE_OK, action(pauseId))
         assertEquals(listOf(Command.Button(Key.PAUSE)), sent.drop(controlCount))
+        evidence.appendText("Provider catalog and subscribed controls, bad action rejected, Pause delivered via command callback.\n")
         until("controls released") { !remote.state.value.live }
         assertTrue(km.isDeviceLocked)
         // Recreate in-memory ownership with only the saved profile, credential and ticket.
@@ -318,7 +368,7 @@ class QuickAndroidTest {
             restored.options(memory.profiles.prefs.copy(locked=false))
             QuickAccess.command(app,Key.HOME).send()
         }
-        runBlocking(Dispatchers.Main) { assertFalse(app.session!!.quick(Key.PAUSE, null, false, pauseId)) }
+        assertEquals(ControlAction.RESPONSE_FAIL, action(pauseId))
         Thread.sleep(1200)
         assertEquals(count,sent.size)
         assertTrue(km.isDeviceLocked)
@@ -339,6 +389,38 @@ class QuickAndroidTest {
             full.finish()
         }
         until("notification not removed") { manager.activeNotifications.isEmpty() }
+        // Seed a synthetic encrypted profile for the second, fresh CI process.
+        val store = Vault(app)
+        store.profiles = Profiles(listOf(tv), Preferences(locked=true, shortcutIcon=true))
+        runBlocking { store.saveToken(tv, "fixture-token") }
+        File(app.getExternalFilesDir(null),"screens/pid.txt").writeText(android.os.Process.myPid().toString())
+        scope.cancel()
+    }
+
+    @Test fun freshProcess() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("coldEmulator")=="yes")
+        val km = app.getSystemService(KeyguardManager::class.java)!!
+        assertTrue(km.isDeviceSecure && km.isDeviceLocked)
+        val dir = File(app.getExternalFilesDir(null), "screens")
+        assertNotEquals(File(dir,"pid.txt").readText(), android.os.Process.myPid().toString())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val remote = RemoteController(scope, Vault(app), fixture)
+        inst.runOnMainSync { app.session = Session(app, remote) }
+        assertTrue(remote.state.value.prefs.shortcutIcon)
+        val compact = inst.startActivitySync(Intent.makeMainActivity(android.content.ComponentName(app, TvShortcut::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        until("cold launch") { compact.hasWindowFocus() && remote.state.value.live }
+        val monitor = inst.addMonitor(TvShortcut::class.java.name, null, false)
+        inst.runOnMainSync { compact.recreate() }
+        val recreated = checkNotNull(inst.waitForMonitorWithTimeout(monitor, 6000))
+        inst.removeMonitor(monitor)
+        until("recreated activity") { recreated.hasWindowFocus() && remote.state.value.live }
+        tapControl("Mute", 540, 2090)
+        until("cold mute") { sent.contains(Command.Button(Key.MUTE)) }
+        assertTrue(km.isDeviceLocked)
+        inst.runOnMainSync { recreated.finish() }
+        until("cold close") { !remote.state.value.live }
+        assertTrue(km.isDeviceLocked)
+        File(dir,"interactions.txt").appendText("Fresh process, encrypted credential, activity recreation, mute, close, PIN still locked.\n")
         scope.cancel()
     }
 }

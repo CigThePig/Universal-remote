@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
@@ -23,7 +24,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -204,11 +204,29 @@ internal fun Compact(
         if (s.live && allowed(false)) send(command)
     }
     fun hit(key: Key) = press(Command.Button(key))
-    val surface = Brush.verticalGradient(listOf(c.background, c.background, c.secondaryContainer.copy(.46f)))
+    val surface = Brush.verticalGradient(listOf(c.surface, c.background, c.secondaryContainer.copy(.55f)))
     BoxWithConstraints(Modifier.fillMaxSize().background(c.background).background(surface)
         .safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
         val scroll = rememberScrollState()
         var expanded by rememberSaveable { mutableStateOf(maxHeight >= 560.dp) }
+        // On the short layout the unused upper area becomes a quiet, non-interactive
+        // extension of the TV mark. Keep it out of the controls and accessibility tree.
+        if (maxHeight > 490.dp) {
+            androidx.compose.animation.AnimatedVisibility(!expanded, Modifier.align(Alignment.TopCenter),
+                enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+                Box(Modifier.height((maxHeight - 335.dp).coerceAtLeast(100.dp)).fillMaxWidth(),
+                    contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val radius = size.minDimension * .29f
+                        drawCircle(Brush.radialGradient(listOf(c.primary.copy(.11f), Color.Transparent),
+                            radius = radius * 1.85f), radius * 1.85f)
+                        for (i in 1..3) drawCircle(c.primary.copy(.15f / i), radius * (.56f + .32f * i),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                    }
+                    IconLine(Glyph.TV, 56.dp, c.primary.copy(.65f))
+                }
+            }
+        }
         val diameter = minOf(270.dp, maxWidth - 62.dp, (maxHeight - 365.dp).coerceAtLeast(204.dp))
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = 22.dp, vertical = 20.dp),
@@ -247,7 +265,7 @@ internal fun Compact(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Action(stringResource(if (expanded) R.string.compact_reduce else R.string.compact_expand),
-                        Modifier.weight(1f).height(58.dp), Glyph.PAD, background = if (expanded) c.secondaryContainer else c.surfaceVariant,
+                        Modifier.weight(1f).height(58.dp), if (expanded) Glyph.PAD else Glyph.UP, background = if (expanded) c.secondaryContainer else c.surfaceVariant,
                         tint = if (expanded) c.onSecondaryContainer else c.onSurface) { expanded = !expanded }
                     Action(Key.PLAY.text(), Modifier.weight(1f).height(58.dp), Glyph.PLAY) { hit(Key.PLAY) }
                     Action(Key.PAUSE.text(), Modifier.weight(1f).height(58.dp), Glyph.PAUSE) { hit(Key.PAUSE) }
@@ -263,7 +281,7 @@ internal fun Compact(
                     }
                 }
                 val message = when {
-                    feedback == null -> stringResource(R.string.ui_vol)
+                    feedback == null -> stringResource(R.string.volume_label)
                     feedback.count == 1 -> feedback.key.text()
                     else -> stringResource(R.string.compact_feedback, feedback.key.text(), feedback.count)
                 }

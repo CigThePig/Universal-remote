@@ -277,10 +277,13 @@
     <string name="shortcut_option">Add TV Quick app icon</string>
     <string name="shortcut_help">In the Galaxy lock screen editor, tap a corner and look for TV Quick. You can also try Side button → Double press → Open app. Your phone may still require unlocking.</string>
     <string name="controls_option">Offer Device controls</string>
-    <string name="controls_help">In your phone’s Device control panel, choose this app and add Mute or Pause. Allow locked use there if offered. Favorites follow the selected TV only until you switch sets.</string>
+    <string name="request_mute">Add Mute to Device controls</string>
+    <string name="manual_controls">Try the Device control panel on your phone. Choose this app if listed.</string>
+    <string name="controls_help">If no prompt appears, try your phone’s Device control panel. Choose this app and add favorites for the current TV. Allow locked use there if offered.</string>
     <string name="control_action">Tap to send</string>
     <string name="compact_expand">Navigation</string>
     <string name="compact_reduce">Hide navigation</string>
+    <string name="volume_label">Volume</string>
     <string name="compact_feedback">%1$s × %2$d</string>
     <plurals name="checks_progress">
         <item quantity="one">%1$d of %2$d checked</item>

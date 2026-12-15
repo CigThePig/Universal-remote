@@ -16,7 +16,7 @@ for folder in sorted(Path("screens").glob("*dpi")):
     # Larger, curated previews for the release page. All original captures stay in the ZIP.
     picks = (["05-remote-dark", "08-apps", "08-power", "11-remote-light", "08-text", "09-settings"]
              if folder.name == "420dpi" else
-             ["09-quick", "14-notification", "16-locked"])
+             ["09-watch", "16-locked", "16-essentials"])
     if all((folder / (name + ".png")).exists() for name in picks):
         preview = Image.new("RGB", (1224, 880 * (len(picks) // 3) + 16), "#222a32")
         for i, name in enumerate(picks):

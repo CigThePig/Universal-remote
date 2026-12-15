@@ -51,12 +51,16 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "$(adb shell getprop ro.product.model | t
   adb shell settings put secure lock_screen_lock_after_timeout 0
   adb shell screenrecord --time-limit 165 --bit-rate 2200000 /sdcard/quick.mp4 &
   quick=$!
-  adb shell am instrument -w -e secureEmulator yes -e class dev.ross.remote.QuickAndroidTest dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee screens/secure.txt
+  timeout 155 adb shell am instrument -w -e secureEmulator yes -e class 'dev.ross.remote.QuickAndroidTest#secureShortcuts' dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee screens/secure.txt || echo "PIN test interrupted"
   adb shell "pkill -INT -x screenrecord" || true
   wait "$quick" || true
   adb pull /sdcard/quick.mp4 screens/quick.mp4 || true
   adb pull /sdcard/Android/data/dev.ross.remote/files/screens/. screens/480dpi/ || true
   grep -q 'OK (1 test)' screens/secure.txt
+  adb shell am force-stop dev.ross.remote
+  timeout 55 adb shell am instrument -w -e coldEmulator yes -e class 'dev.ross.remote.QuickAndroidTest#freshProcess' dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee screens/cold.txt
+  adb pull /sdcard/Android/data/dev.ross.remote/files/screens/interactions.txt screens/480dpi/
+  grep -q 'OK (1 test)' screens/cold.txt
 else
   echo 'Expected a disposable CI emulator' >&2
   exit 1

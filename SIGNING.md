@@ -1,6 +1,6 @@
 # Keeping updates installable
 
-The public RC4 APK has a temporary CI certificate. Keep the same download for both phones. The RC3 job deleted its key on exit, so you must remove RC3 first. Removing the app deletes all private settings and pairing credentials. Switching to your permanent key later also requires a fresh installation. To avoid the second reset, set up the household build before installing RC4.
+Public RC4 and RC5 have separate temporary certificates. CI deletes each test key. RC5 installs beside RC4 using `dev.ross.remote.rc5` so you can keep the paired copy. Each installation has private storage. Uninstalling erases its pairing and settings. The optional household workflow keeps `dev.ross.remote` and omits the side-by-side suffix. Changing signer under the same package requires a fresh installation.
 
 ## One-time owner setup
 

@@ -44,8 +44,6 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
             remote.options(p.copy(lockedVolumeKeys=it))
         }
         Copy(stringResource(R.string.quick_locked_volume_help))
-    }
-    if (p.locked) {
         Eyebrow(stringResource(R.string.experiments))
         Option(stringResource(R.string.shortcut_option), p.shortcutIcon) {
             remote.options(p.copy(shortcutIcon=it))
@@ -55,7 +53,14 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
             Option(stringResource(R.string.controls_option), p.deviceControls) {
                 remote.options(p.copy(deviceControls=it))
             }
-            if (p.deviceControls) Copy(stringResource(R.string.controls_help))
+            if (p.deviceControls) {
+                val scope = rememberCoroutineScope()
+                var unavailable by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = {
+                    unavailable = runCatching { TvCatalog(c, scope).requestMute() }.isFailure
+                }) { Text(stringResource(R.string.request_mute)) }
+                Copy(stringResource(if (unavailable) R.string.manual_controls else R.string.controls_help))
+            }
         }
     }
     HorizontalDivider()

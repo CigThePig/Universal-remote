@@ -192,7 +192,7 @@ class RemoteUiTest {
         rule.runOnIdle { remote.options(prefs.profiles.prefs.copy(locked=true, deviceControls=true)) }
         waitText("Open for this show")
         shot("09-watch")
-        rule.onNodeWithText("Offer Device controls").performScrollTo()
+        rule.onNodeWithText("Add Mute to Device controls").performScrollTo()
         shot("09-pickers")
         button("Close")
         button("Settings")

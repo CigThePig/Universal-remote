@@ -1,5 +1,7 @@
 package dev.ross.remote
 
+import android.content.ComponentName
+import android.content.Context
 import android.service.controls.Control
 import android.service.controls.ControlsProviderService
 import android.service.controls.DeviceTypes
@@ -35,12 +37,21 @@ class TvControls : ControlsProviderService() {
         super.onDestroy()
     }
 
-    override fun createPublisherForAllAvailable() = publisher(null)
-    override fun createPublisherFor(controlIds: List<String>) = publisher(controlIds.distinct().take(100))
+    private val catalog by lazy { TvCatalog(applicationContext, scope) }
+    override fun createPublisherForAllAvailable() = catalog.publisher(null)
+    override fun createPublisherFor(controlIds: List<String>) = catalog.publisher(controlIds.distinct())
+
+    override fun performControlAction(controlId: String, action: ControlAction, consumer: Consumer<Int>) =
+        catalog.perform(controlId, action, consumer)
+}
+
+@RequiresApi(30)
+internal class TvCatalog(private val context: Context, private val scope: CoroutineScope) {
+    private val session get() = context.session
 
     // All callbacks are serialized on main, including demand from Binder threads.
     // Listing or watching favorites never takes a TV connection lease.
-    private fun publisher(ids: List<String>?) = Flow.Publisher<Control> { subscriber ->
+    fun publisher(ids: List<String>?) = Flow.Publisher<Control> { subscriber ->
         val demand = MutableStateFlow(0L)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             session.remote.state.map { it.controlIds() }.distinctUntilChanged()
@@ -70,30 +81,42 @@ class TvControls : ControlsProviderService() {
         })
     }
 
-    internal fun buildControl(id: String, key: Key?, listing: Boolean): Control {
-        val item = Control.StatelessBuilder(id, QuickAccess.open(this, "controls"))
+    private fun buildControl(id: String, key: Key?, listing: Boolean): Control {
+        val item = Control.StatelessBuilder(id, QuickAccess.open(context, "controls"))
             .setDeviceType(DeviceTypes.TYPE_REMOTE_CONTROL)
-            .setTitle(getString(key?.res ?: R.string.tv_remote))
-            .setStructure(getString(R.string.tv_remote)).build()
+            .setTitle(context.getString(key?.res ?: R.string.tv_remote))
+            .setStructure(context.getString(R.string.tv_remote)).build()
         if (listing) return item
-        val ready = key != null && localAllowed()
+        val ready = key != null && context.localAllowed()
         return Control.StatefulBuilder(item).apply {
             if (ready) {
                 setStatus(Control.STATUS_OK)
-                setStatusText(getString(R.string.control_action))
+                setStatusText(context.getString(R.string.control_action))
                 setControlTemplate(StatelessTemplate(id))
             } else setStatus(Control.STATUS_DISABLED)
             if (android.os.Build.VERSION.SDK_INT >= 33) setAuthRequired(!ready)
         }.build()
     }
 
-    override fun performControlAction(controlId: String, action: ControlAction, consumer: Consumer<Int>) {
+    fun requestMute() {
+        val id = session.remote.state.value.controlIds().entries.firstOrNull { it.value == Key.MUTE }?.key ?: return
+        if (context.lockedNow || !context.localAllowed()) return
+        ControlsProviderService.requestAddControl(context, ComponentName(context, TvControls::class.java),
+            buildControl(id, Key.MUTE, true))
+    }
+
+    fun perform(controlId: String, action: ControlAction, consumer: Consumer<Int>) {
         // A tap can outlive the binding. The session owns the bounded request.
-        session.scope.launch {
+        scope.launch {
             val key = session.remote.state.value.controlKey(controlId)
-            val accepted = key != null && action is CommandAction && action.templateId == controlId &&
-                session.quick(key, null, false, controlId)
-            consumer.accept(if (accepted) ControlAction.RESPONSE_OK else ControlAction.RESPONSE_FAIL)
+            if (key == null || action !is CommandAction || action.templateId != controlId) {
+                consumer.accept(ControlAction.RESPONSE_FAIL)
+                return@launch
+            }
+            session.scope.launch {
+                val accepted = session.quick(key, null, false, controlId)
+                consumer.accept(if (accepted) ControlAction.RESPONSE_OK else ControlAction.RESPONSE_FAIL)
+            }
         }
     }
 }
