@@ -3,7 +3,7 @@ from http import HTTPStatus
 import json
 import os
 from pathlib import Path
-from queue import Empty, Queue
+from queue import Queue
 import re
 import secrets
 import ssl
@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
-PKG = "dev.ross.remote.rc5"
+PKG = "dev.ross.remote.rc52" if os.environ.get("SIDE_BY_SIDE") == "true" else "dev.ross.remote"
 OUT = Path("network")
 TOKEN = secrets.token_hex(12)
 events = Queue()
@@ -93,8 +93,8 @@ def tap(label, switch=False):
     shell("input", "tap", *position(label, switch))
 
 
-def expect(name, start=None, timeout=12):
-    action, received, ws = events.get(timeout=timeout)
+def expect(name, start=None):
+    action, received, ws = events.get(timeout=12)
     assert name == action, (name, action)
     elapsed = "" if start is None else f" after {(received-start)*1000:.0f} ms"
     log(name + elapsed)
@@ -114,8 +114,7 @@ def locked():
 
 
 def focus():
-    line = shell("dumpsys window | grep -m1 'mCurrentFocus='")
-    log(line)
+    line = shell("dumpsys window | grep -m1 'mCurrentFocus=' || true")
     return PKG in line and "LockedRemoteActivity" in line
 
 
@@ -140,6 +139,7 @@ def exercise():
     sleep(.7)
     shot("01-settings")
     tap("Open for this show")
+    position("Ready")
     mute = position("Mute")
     pause = position("Pause")
     shot("02-open")
@@ -156,20 +156,16 @@ def exercise():
             start = monotonic()
             shell("input keyevent WAKEUP")
             ws = expect("resume", start)
-            # Probe the wake transition separately. A TLS handshake can precede focus.
-            target = monotonic() + .65
-            focus()
-            sleep(max(0, target - monotonic()))
-            log(f"Early volume up probe at {(monotonic()-start)*1000:.0f} ms")
+            # Probe the first focused press independently of the slower accessibility dump.
+            deadline = monotonic() + 10
+            while not focus():
+                assert monotonic() < deadline, "Remote lacks input focus"
+                sleep(.1)
+            log(f"Remote focus confirmed after {(monotonic()-start)*1000:.0f} ms")
             shell("input keyevent VOLUME_UP")
-            try:
-                expect("KEY_VOLUP", start, timeout=1.5)
-            except Empty:
-                log("Early volume up did not reach TV")
-                shot(f"early-{cycle}")
-            # Require delivery on every cycle once the user sees the connected remote.
-            position("Connected")
-            assert focus(), "Remote lacks input focus"
+            expect("KEY_VOLUP", start)
+            position("Ready")
+            assert focus()
             pressed = monotonic()
             shell("input keyevent VOLUME_DOWN")
             expect("KEY_VOLDOWN", pressed)
@@ -185,7 +181,7 @@ def exercise():
                 ws.close()
                 expect("closed")
                 expect("resume")
-                position("Connected")
+                position("Ready")
                 pressed = monotonic()
                 shell("input", "tap", *pause)
                 expect("KEY_PAUSE", pressed)

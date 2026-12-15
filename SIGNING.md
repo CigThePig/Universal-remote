@@ -1,6 +1,6 @@
 # Keeping updates installable
 
-Public RC4 and RC5.1 have separate temporary certificates. CI deletes each test key. RC5.1 installs beside RC4 using `dev.ross.remote.rc5` so you can keep the paired copy. Each installation has private storage. Uninstalling erases its pairing and settings. The optional household workflow keeps `dev.ross.remote` and omits the side-by-side suffix. Changing signer under the same package requires a fresh installation.
+Public RC4, RC5.1 and RC5.2 have separate temporary certificates. CI deletes each test key. RC5.2 installs beside RC4 and RC5.1 using `dev.ross.remote.rc52` so you can keep the paired copy. Each installation has private storage. Uninstalling erases its pairing and settings. The optional household workflow keeps `dev.ross.remote` and omits the side-by-side suffix. Changing signer under the same package requires a fresh installation.
 
 ## One-time owner setup
 

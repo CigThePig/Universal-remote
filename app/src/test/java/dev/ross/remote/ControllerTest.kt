@@ -14,11 +14,13 @@ class ControllerTest {
 
     private class Memory : Store {
         override var profiles = Profiles()
+        var writes = 0
         val saved = mutableMapOf<String, String?>()
 
         override suspend fun token(tv: Tv) = saved[tv.id]
 
         override suspend fun saveToken(tv: Tv, token: String?) {
+            writes++
             saved[tv.id] = token
         }
     }
@@ -28,6 +30,7 @@ class ControllerTest {
     private val calls = mutableListOf<Pair<String, Command>>()
     private var powerReport = ReportedPower.Unknown
     private var outage = false
+    private var rotated = false
     private var expired = false
     private var wakeCount = 0
     private var changeIp = false
@@ -66,7 +69,7 @@ class ControllerTest {
                     emit(Signal.End(Failure.AUTH))
                     return@flow
                 }
-                emit(Signal.Connected("pin", "token-" + tv.id))
+                emit(Signal.Connected("pin", if (rotated) "new-token" else "token-" + tv.id))
                 commands.collect {
                     calls.add(tv.id to it)
                     if (it == Command.Apps && !quiet)
@@ -85,6 +88,26 @@ class ControllerTest {
         remote.select(tv)
         runCurrent()
         return remote
+    }
+
+    @Test
+    fun wakeReusesSavedTokenButPersistsRotation() = runTest {
+        val remote = start()
+        val writes = store.writes
+        repeat(3) {
+            remote.background()
+            remote.foreground(true, "Wi-Fi", 1L)
+            runCurrent()
+            assertTrue(remote.state.value.hasToken)
+        }
+        assertEquals(writes, store.writes)
+        rotated = true
+        remote.background()
+        remote.foreground(true, "Wi-Fi", 1L)
+        runCurrent()
+        assertEquals(writes + 1, store.writes)
+        assertEquals("new-token", store.token(tv))
+        remote.background()
     }
 
     @Test

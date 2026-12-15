@@ -604,6 +604,8 @@ class RemoteController(
                     deferred = true
                     return@launch
                 }
+                // Only a successfully read or persisted token can skip the keystore write.
+                var storedToken = token
                 val ordinary = listOf(900L, 2600L)
                 var retries = if (wake) listOf(2000L, 4000L, 6500L, 8500L) else ordinary
                 var attempts = 0
@@ -642,11 +644,13 @@ class RemoteController(
                                         retries = ordinary
                                         attempts = 0
                                     }
+                                    if (tv.pin != signal.pin) storedToken = null
                                     tv = tv.copy(pin = signal.pin)
-                                    var savedToken = token != null
+                                    var savedToken = token != null && token == storedToken
                                     if (!signal.token.isNullOrEmpty()) {
                                         token = signal.token
-                                        savedToken = keep(tv, signal.token)
+                                        savedToken = signal.token == storedToken || keep(tv, signal.token)
+                                        storedToken = if (savedToken) signal.token else null
                                     }
                                     update(tv)
                                     s =

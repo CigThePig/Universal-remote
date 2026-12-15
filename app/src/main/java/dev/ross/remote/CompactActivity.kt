@@ -37,6 +37,8 @@ internal data class Press(val key: Key, val count: Int)
 
 open class CompactActivity : ComponentActivity() {
     private var attached = false
+    // The TV can reconnect while Android still owns input during the wake transition.
+    private var focused by mutableStateOf(false)
     private var lastVolume = 0L
     private val held = mutableSetOf<Int>()
     private var feedback by mutableStateOf<Press?>(null)
@@ -93,6 +95,7 @@ open class CompactActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        focused = hasFocus
         if (!hasFocus) held.clear()
     }
 
@@ -138,7 +141,7 @@ open class CompactActivity : ComponentActivity() {
                     LocalHaptics provides s.prefs.haptics,
                     LocalContentColor provides colors.onSurface,
                 ) {
-                    Compact(s, remote, { finish() }, feedback, ::dispatch) { controlsAllowed(it, initial.tv?.id) }
+                    Compact(s, remote, { finish() }, feedback, focused, ::dispatch) { controlsAllowed(it, initial.tv?.id) }
                 }
             }
         }
@@ -152,6 +155,7 @@ open class CompactActivity : ComponentActivity() {
             return
         }
         attached = true
+        focused = hasWindowFocus()
         session.acquire(this)
         session.remote.systemEvent(if (this is TvShortcut) "TV Quick opened" else when (intent.action) {
             "tile" -> "Tile opened"
@@ -164,6 +168,7 @@ open class CompactActivity : ComponentActivity() {
     override fun onStop() {
         if (attached) session.release(this)
         attached = false
+        focused = false
         feedback = null
         held.clear()
         super.onStop()
@@ -200,11 +205,12 @@ internal fun PowerQuestion(s: State, remote: RemoteController, allowed: () -> Bo
 @Composable
 internal fun Compact(
     s: State, remote: RemoteController, close: () -> Unit, feedback: Press?,
-    send: (Command) -> Unit, allowed: (Boolean) -> Boolean
+    focused: Boolean, send: (Command) -> Unit, allowed: (Boolean) -> Boolean
 ) {
     val c = colors
+    val ready = s.live && focused
     fun press(command: Command) {
-        if (s.live && allowed(false)) send(command)
+        if (ready && allowed(false)) send(command)
     }
     fun hit(key: Key) = press(Command.Button(key))
     val surface = Brush.verticalGradient(listOf(c.surface, c.background, c.secondaryContainer.copy(.55f)))
@@ -238,13 +244,15 @@ internal fun Compact(
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.tv_remote), fontSize = 25.sp, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Box(Modifier.size(8.dp).background(if (s.live) c.primary else c.outline, CircleShape))
+                        Box(Modifier.size(8.dp).background(if (ready) c.primary else c.outline, CircleShape))
                         Text(stringResource(when {
                             s.checkingPower -> R.string.ui_checking_tv
                             s.wakeGuard -> R.string.ui_starting_tv
                             s.recentPowerOff -> R.string.ui_power_requested
+                            ready -> R.string.compact_ready
+                            s.live -> R.string.compact_preparing
                             else -> s.status.res
-                        }), color = if (s.live) c.primary else c.onSurfaceVariant)
+                        }), color = if (ready) c.primary else c.onSurfaceVariant)
                     }
                 }
                 if (s.prefs.lockedPower) {
@@ -254,7 +262,7 @@ internal fun Compact(
                 }
                 Action(stringResource(R.string.compact_close), icon=Glyph.CLOSE, click=close)
             }
-            if (s.live) {
+            if (ready || (s.live && s.confirmPower)) {
                 AnimatedVisibility(visible = expanded) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -290,7 +298,7 @@ internal fun Compact(
                 }
                 Text(message, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     color = if (feedback == null) c.onSurfaceVariant else c.primary)
-            } else if (s.status in listOf(Status.STARTING,Status.WAKE,Status.CONNECTING,Status.PAIR)) {
+            } else if (s.live || s.status in listOf(Status.STARTING,Status.WAKE,Status.CONNECTING,Status.PAIR)) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             } else if (s.status == Status.AUTH || s.status == Status.CHANGED || !s.permission) {
                 Copy(stringResource(R.string.compact_unlock_reconnect))
