@@ -1,0 +1,5 @@
+<resources>
+    <!-- Quick access feedback -->
+    <string name="quick_reconnect">Open the remote to reconnect</string>
+    <string name="quick_unlock">Unlock your phone to use TV controls, or allow them while locked in Quick access</string>
+</resources>

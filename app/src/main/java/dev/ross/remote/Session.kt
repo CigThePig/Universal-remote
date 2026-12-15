@@ -147,16 +147,25 @@ internal class Session(private val app: Application, injected: RemoteController?
 
     private var pendingTaps = 0
 
+    private fun hint(text: Int) =
+        android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_SHORT).show()
+
     suspend fun quick(key: Key, ticket: String?, widget: Boolean) {
         val before = remote.state.value
         val tv = before.tv ?: return
-        fun permitted(): Boolean {
+        fun permitted(ignoreLock: Boolean = false): Boolean {
             val s = remote.state.value
             return !s.setup && s.saved && s.tv?.id == tv.id && s.tv?.quickEligible() == true &&
-                app.localAllowed() && (!app.lockedNow || s.prefs.locked) &&
+                app.localAllowed() && (ignoreLock || !app.lockedNow || s.prefs.locked) &&
                 (widget || (s.prefs.notification && QuickAccess.valid(app, tv.id, ticket)))
         }
-        if (!permitted() || key !in QuickAccess.keys || pendingTaps >= 6) return
+        if (key !in QuickAccess.keys || pendingTaps >= 6) return
+        if (!permitted()) {
+            // A current shortcut tapped on a lock screen without locked access. The pad on
+            // a swipe-only lock screen has no system unlock prompt, so say why nothing happened.
+            if (permitted(ignoreLock = true)) hint(R.string.quick_unlock)
+            return
+        }
         pendingTaps++
         val owner = Any()
         try {
@@ -168,7 +177,7 @@ internal class Session(private val app: Application, injected: RemoteController?
             if (ready?.live != true || !ready.hasToken || !permitted() ||
                 ready.attempt != start.attempt) {
                 remote.systemEvent("Shortcut expired or unavailable")
-                if (permitted()) android.widget.Toast.makeText(app,"Open the remote to reconnect",android.widget.Toast.LENGTH_SHORT).show()
+                if (permitted()) hint(R.string.quick_reconnect)
                 return
             }
             remote.systemEvent(if (widget) "Widget" else "Notification")
