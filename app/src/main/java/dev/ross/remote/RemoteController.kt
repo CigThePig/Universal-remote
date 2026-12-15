@@ -129,6 +129,8 @@ class RemoteController(
     internal var savedOnly = false
     private var checking: Job? = null
     private var powerTap: Long? = null
+    // Approval needed only because a quick surface may not pair. The full app retries.
+    private var deferred = false
 
     internal fun systemEvent(source: String) = log("Quick access · $source")
 
@@ -397,6 +399,7 @@ class RemoteController(
 
     fun forget() {
         val tv = s.tv ?: return
+        deferred = false
         stopWork()
         scope.launch { runCatching { store.saveToken(tv, null) } }
         save(s.profiles.copy(TVs = s.profiles.TVs.filterNot { it.id == tv.id }))
@@ -405,7 +408,9 @@ class RemoteController(
     }
 
     fun foreground(allowed: Boolean, network: String, id: Long?) {
-        val changed = !active || networkId != id || s.permission != allowed
+        val resume = deferred && !savedOnly
+        val changed = !active || networkId != id || s.permission != allowed || resume
+        if (resume) deferred = false
         active = true
         networkId = id
         s = s.copy(permission = allowed, network = network)
@@ -421,7 +426,7 @@ class RemoteController(
         } else if (
             !s.setup &&
                 s.tv != null &&
-                s.status !in listOf(Status.AUTH, Status.CHANGED) &&
+                (resume || s.status !in listOf(Status.AUTH, Status.CHANGED)) &&
                 (s.status != Status.STANDBY ||
                     (!savedOnly && clock() - powerAt > 15_000_000_000L))
         ) {
@@ -469,6 +474,7 @@ class RemoteController(
     }
 
     fun devices() {
+        deferred = false
         stopWork()
         s = s.copy(setup = true, status = Status.IDLE, problem = "", nearby = emptyList())
     }
@@ -559,6 +565,7 @@ class RemoteController(
 
     private fun connect(target: Tv, reset: Boolean = false, wake: Boolean = false) {
         if (!available()) return
+        deferred = false
         // Invalidate the previous writer before exposing a new connection.
         stopWork()
         s =
@@ -587,6 +594,7 @@ class RemoteController(
                 ensureActive()
                 if (savedOnly && (token.isNullOrEmpty() || !tv.quickEligible())) {
                     fail(Failure.AUTH, tv)
+                    deferred = true
                     return@launch
                 }
                 val ordinary = listOf(900L, 2600L)

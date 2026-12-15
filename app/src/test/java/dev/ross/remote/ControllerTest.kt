@@ -400,6 +400,25 @@ class ControllerTest {
         runCurrent()
         assertTrue(opens.isEmpty())
         assertEquals(Status.AUTH,remote.state.value.status)
+        // The quick surface's own network refresh keeps the pending retry.
+        remote.foreground(true,"Wi-Fi",1L)
+        remote.background()
+        // Opening the full app retries once instead of leaving Approval needed.
+        remote.savedOnly=false
+        remote.foreground(true,"Wi-Fi",1L)
+        runCurrent()
+        assertEquals(1, opens.size)
+        assertTrue(remote.state.value.live)
+        // A real approval refusal from the full app still waits for the owner.
+        expired = true
+        remote.retry()
+        runCurrent()
+        assertEquals(Status.AUTH,remote.state.value.status)
+        remote.background()
+        remote.foreground(true,"Wi-Fi",1L)
+        runCurrent()
+        assertEquals(2, opens.size)
+        assertEquals(Status.AUTH,remote.state.value.status)
     }
 
     @Test fun resumeAfterStandbyChecksForExternalStartupWithoutToggling() = runTest {
