@@ -1,5 +1,6 @@
 package dev.ross.remote
 
+import android.app.Activity
 import android.app.Application
 import android.app.KeyguardManager
 import android.content.Context
@@ -123,12 +124,20 @@ internal class Session(private val app: Application, injected: RemoteController?
     fun release(owner: Any) {
         surfaces.remove(owner)
         if (surfaces.isNotEmpty()) { refresh(); return }
-        shown = false
         release?.cancel()
-        val delayMs = if (owner is MainActivity || owner is CompactActivity) 0L else 650L
+        // Leaving a screen releases at once. A screen recreated for rotation, theme or
+        // font changes keeps the session through the gap until its new instance starts.
+        // Main.immediate runs delay(0) synchronously, so recreation needs a real grace.
+        val recreating = (owner as? Activity)?.isChangingConfigurations == true
+        val delayMs = when {
+            recreating -> 2000L
+            owner is MainActivity || owner is CompactActivity -> 0L
+            else -> 650L
+        }
         release = scope.launch {
             delay(delayMs)
             if (surfaces.isEmpty()) {
+                shown = false
                 remote.background()
                 if (registered) connectivity.unregisterNetworkCallback(callback)
                 registered = false

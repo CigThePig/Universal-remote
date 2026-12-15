@@ -147,7 +147,8 @@ fun magicPacket(mac: String): ByteArray {
 private fun JSONObject.field(key: String) =
     optString(key)
         .take(100)
-        .filterNot { it.isISOControl() || it in '\u202A'..'\u202E' }
+        // Drop bidi embeddings, overrides and isolates so a TV name cannot reorder text.
+        .filterNot { it.isISOControl() || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }
         .trim()
         .takeUnless { it == "null" }
         .orEmpty()

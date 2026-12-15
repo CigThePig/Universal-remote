@@ -58,6 +58,15 @@ class ProtocolTest {
         assertEquals("abcd", new.id)
         assertEquals("10:20:30:40:50:60", new.mac)
         assertEquals(true, new.tokenSupport)
+        val spoof =
+            Samsung.info(
+                "10.0.0.4",
+                JSONObject()
+                    .put("name", "Den\u2067vt.exe\u2069\u202Etxt")
+                    .put("device", JSONObject().put("modelName", "Q").put("TokenAuthSupport", true))
+                    .toString(),
+            )!!
+        assertEquals("Denvt.exetxt", spoof.name)
     }
 
     @Test

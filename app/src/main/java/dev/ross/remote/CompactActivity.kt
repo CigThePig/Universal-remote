@@ -52,7 +52,7 @@ open class CompactActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalHaptics provides s.prefs.haptics) {
                     Compact(s, remote, { finish() }) {
                         val now = remote.state.value
-                        !isFinishing && attached && (hasWindowFocus() || s.confirmPower) &&
+                        !isFinishing && attached && (hasWindowFocus() || now.confirmPower) &&
                             now.tv?.id == s.tv?.id && now.tv?.quickEligible() == true &&
                             (now.prefs.locked || !lockedNow) && (!it || now.prefs.lockedPower)
                     }
@@ -93,15 +93,19 @@ internal fun PowerQuestion(s: State, remote: RemoteController, allowed: () -> Bo
             title = { Text("Turn off the TV?") },
             text = { Text("If the screen is already dark, choose Turn on instead.") },
             confirmButton = {
+                // Check consent while the question is still showing. The compact check
+                // reads confirmPower because the dialog holds window focus.
                 Button(onClick = {
+                    val ok = allowed()
                     remote.dismissPower()
-                    if (allowed()) remote.send(Command.Button(Key.POWER))
+                    if (ok) remote.send(Command.Button(Key.POWER))
                 }) { Text("Turn off") }
             },
             dismissButton = {
                 TextButton(onClick = {
+                    val ok = allowed()
                     remote.dismissPower()
-                    if (allowed()) remote.screenOn()
+                    if (ok) remote.screenOn()
                 }) { Text("Turn on") }
             }
         )
