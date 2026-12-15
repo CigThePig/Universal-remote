@@ -19,7 +19,7 @@ On December 14, 2026 the owner demonstrated discovery, approval, persistent pair
 
 ## Build and verify
 
-Use JDK 21, Android SDK platform 37.0 and Build Tools 36.0.0. Run `./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest` (Windows uses `gradlew.bat`). With an Android emulator attached, `./gradlew connectedDebugAndroidTest` runs UI and Keystore checks. CI uses a disposable Android 17 emulator for `ci/screens.sh`, which clears app data and changes the virtual display size.
+Use JDK 21, Android SDK platform 37.2 and Build Tools 36.0.0. Run `./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest` (Windows uses `gradlew.bat`). With an Android emulator attached, `./gradlew connectedDebugAndroidTest` runs UI and Keystore checks. CI uses a disposable Android 17 emulator for `ci/screens.sh`, which clears app data and changes the virtual display size.
 
 CI runs unit tests, lint and an install/start check of the signed release. It then exercises the same revision's debug UI with a simulated TV at two densities, including a separate disposable PIN test. Never run the CI screen script on a personal device. Each package carries a checksum, revision and run ID. The owner signing lane is opt-in.
 

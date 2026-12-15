@@ -121,7 +121,8 @@ fun RemoteApp(remote: RemoteController, requestAccess: () -> Unit) {
             panel?.let { current ->
                 ModalBottomSheet(
                     onDismissRequest = close,
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    // Without PartiallyExpanded, the sheet opens fully, as skipPartiallyExpanded did.
+                    sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
                     containerColor = c.surface,
                     contentColor = c.onSurface,
                 ) {
