@@ -89,77 +89,76 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
             .toString()
 
     companion object {
-        fun decode(raw: String): Profiles =
-            runCatching {
-                    val data = JSONObject(raw)
-                    val prefs =
-                        Preferences(
-                            Appearance.valueOf(data.getString("theme")),
-                            data.optBoolean("haptics", true),
-                            data.optBoolean("volume"),
-                            data.optBoolean("touch"),
-                            Key.valueOf(data.getString("shortcut")),
-                            Sensitivity.entries.find { it.name == data.optString("sensitivity") }
-                                ?: Sensitivity.Normal,
-                            data.optBoolean("locked"),
-                            data.optBoolean("lockedPower"),
-                            data.optBoolean("notification"),
-                            Lifetime.entries.find { it.name == data.optString("lifetime") } ?: Lifetime.Evening,
-                            data.optBoolean("navigation", true),
-                        )
-                    val tvs = data.getJSONArray("devices")
-                    Profiles(
-                        (0 until tvs.length())
-                            .map { n ->
-                                val o = tvs.getJSONObject(n)
-                                val apps = o.getJSONArray("favorites")
-                                val results = o.getJSONObject("results")
-                                val features = o.optJSONArray("features") ?: JSONArray()
-                                Tv(
-                                    o.getString("ip"),
-                                    o.getString("id"),
-                                    o.getString("name"),
-                                    o.optString("model"),
-                                    o.optString("firmware"),
-                                    o.optString("mac"),
-                                    o.optString("tokenSupport").toBooleanStrictOrNull(),
-                                    o.optString("pin"),
-                                    o.optBoolean("plain"),
-                                    (0 until apps.length()).map {
-                                        val a = apps.getJSONObject(it)
-                                        AppLink(
-                                            a.getString("id"),
-                                            a.getString("name"),
-                                            a.getBoolean("deep"),
-                                        )
-                                    },
-                                    results.keys().asSequence().associateWith {
-                                        results.getString(it)
-                                    },
-                                    networkType = o.optString("network"),
-                                    routes = o.optJSONObject("routes")?.let { routes ->
-                                        routes.keys().asSequence().filter(::validAppId).take(80).mapNotNull { id ->
-                                            Method.entries.find { it.name == routes.optString(id) }?.let { id to it }
-                                        }.toMap()
-                                    }.orEmpty(),
-                                    wifiMac = o.optString("wifi"),
-                                    wiredMac = o.optString("wired"),
-                                    manualMac = o.optBoolean("manual"),
-                                    evidence =
-                                        Feature.entries
-                                            .filter { f ->
-                                                (0 until features.length()).any {
-                                                    features.optString(it) == f.name
-                                                }
-                                            }
-                                            .toSet(),
-                                )
-                            }
-                            .filter { localAddress(it.ip) },
-                        prefs,
-                    )
-                }
-                .getOrDefault(Profiles())
+        // Each field and each TV is read on its own. A renamed enum, a malformed entry or a
+        // missing field falls back to its default instead of discarding every saved pairing.
+        fun decode(raw: String): Profiles {
+            val data = runCatching { JSONObject(raw) }.getOrNull() ?: return Profiles()
+            val d = Preferences()
+            val prefs =
+                Preferences(
+                    data.enumOr("theme", d.appearance),
+                    data.optBoolean("haptics", d.haptics),
+                    data.optBoolean("volume", d.volumeKeys),
+                    data.optBoolean("touch", d.touch),
+                    data.enumOr("shortcut", d.shortcut),
+                    data.enumOr("sensitivity", d.sensitivity),
+                    data.optBoolean("locked", d.locked),
+                    data.optBoolean("lockedPower", d.lockedPower),
+                    data.optBoolean("notification", d.notification),
+                    data.enumOr("lifetime", d.lifetime),
+                    data.optBoolean("navigation", d.navigation),
+                )
+            val devices = data.optJSONArray("devices") ?: JSONArray()
+            val tvs =
+                (0 until devices.length())
+                    .mapNotNull { n -> devices.optJSONObject(n)?.let(::device) }
+                    .filter { localAddress(it.ip) }
+                    .distinctBy { it.id }
+            return Profiles(tvs, prefs)
+        }
+
+        private inline fun <reified T : Enum<T>> JSONObject.enumOr(key: String, default: T): T =
+            enumValues<T>().find { it.name == optString(key) } ?: default
+
+        private fun device(o: JSONObject): Tv? {
+            val ip = o.optString("ip")
+            val id = o.optString("id")
+            if (ip.isEmpty() || id.isEmpty()) return null
+            val apps = o.optJSONArray("favorites") ?: JSONArray()
+            val results = o.optJSONObject("results") ?: JSONObject()
+            val features = o.optJSONArray("features") ?: JSONArray()
+            val names = (0 until features.length()).map { features.optString(it) }.toSet()
+            return Tv(
+                ip,
+                id,
+                o.optString("name").ifEmpty { "Samsung TV" },
+                o.optString("model"),
+                o.optString("firmware"),
+                o.optString("mac"),
+                o.optString("tokenSupport").toBooleanStrictOrNull(),
+                o.optString("pin"),
+                o.optBoolean("plain"),
+                (0 until apps.length()).mapNotNull {
+                    val a = apps.optJSONObject(it) ?: return@mapNotNull null
+                    val app = a.optString("id")
+                    if (!validAppId(app)) null
+                    else AppLink(app, a.optString("name").ifEmpty { app }, a.optBoolean("deep", true))
+                },
+                results.keys().asSequence().filter { it in checks }.associateWith {
+                    results.optString(it)
+                },
+                networkType = o.optString("network"),
+                routes = o.optJSONObject("routes")?.let { routes ->
+                    routes.keys().asSequence().filter(::validAppId).take(80).mapNotNull { app ->
+                        Method.entries.find { it.name == routes.optString(app) }?.let { app to it }
+                    }.toMap()
+                }.orEmpty(),
+                wifiMac = o.optString("wifi"),
+                wiredMac = o.optString("wired"),
+                manualMac = o.optBoolean("manual"),
+                evidence = Feature.entries.filter { it.name in names }.toSet(),
+            )
+        }
     }
 }
 

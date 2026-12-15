@@ -27,4 +27,23 @@ class AccessTest {
         assertFalse(migrated.lockedPower)
         assertFalse(Profiles.decode("broken").prefs.locked)
     }
+
+    @Test fun oneBadValueNeverDiscardsSavedTvs() {
+        val kept = Tv("10.0.0.7", "kept", "Den", pin = "cert", favorites = listOf(AppLink("good.app", "Good")))
+        val data = org.json.JSONObject(Profiles(listOf(kept), Preferences(locked = true)).encode())
+        // A future build renamed an enum value, and one stored entry is damaged.
+        data.put("theme", "Sepia").put("shortcut", "KEY_RETIRED").remove("haptics")
+        val devices = data.getJSONArray("devices")
+        devices.getJSONObject(0).getJSONArray("favorites")
+            .put(org.json.JSONObject().put("name", "No ID"))
+            .put("not an object")
+        devices.getJSONObject(0).getJSONObject("routes").put("good.app", "TELEPATHY")
+        devices.put(org.json.JSONObject().put("ip", "10.0.0.8")).put(42)
+        val decoded = Profiles.decode(data.toString())
+        assertEquals(listOf(kept), decoded.TVs)
+        assertTrue(decoded.prefs.locked)
+        assertEquals(Appearance.System, decoded.prefs.appearance)
+        assertEquals(Key.SOURCE, decoded.prefs.shortcut)
+        assertTrue(decoded.prefs.haptics)
+    }
 }
