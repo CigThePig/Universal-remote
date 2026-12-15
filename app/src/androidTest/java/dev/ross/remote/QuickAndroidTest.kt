@@ -21,7 +21,7 @@ class QuickAndroidTest {
     private val sent = CopyOnWriteArrayList<Command>()
     private val tv = Tv("192.168.1.45","demo","Room fixture",pin="test-pin")
     private val memory = object : Store {
-        override var profiles = Profiles(listOf(tv),Preferences(locked=true,notification=true,lifetime=Lifetime.Manual))
+        override var profiles = Profiles(listOf(tv),Preferences(locked=true,notification=true,lifetime=Lifetime.Extended))
         override suspend fun token(tv: Tv) = "fixture-token"
         override suspend fun saveToken(tv: Tv, token: String?) {}
     }
@@ -76,7 +76,7 @@ class QuickAndroidTest {
         until("Notification was not published") { manager.activeNotifications.isNotEmpty() }
         val card = manager.activeNotifications.first().notification
         assertEquals(3,card.actions.size)
-        assertEquals(0L,card.timeoutAfter)
+        assertEquals(Lifetime.Extended.duration,card.timeoutAfter)
         assertFalse(card.actions.any { it.isAuthenticationRequired })
         assertFalse(QuickAccess.keys.contains(Key.POWER))
         assertFalse(memory.profiles.prefs.lockedPower)
@@ -155,10 +155,13 @@ class QuickAndroidTest {
         until("widget still held") { !remote.state.value.live }
         assertTrue(km.isDeviceLocked)
         val lockedMonitor = inst.addMonitor(LockedRemoteActivity::class.java.name, null, false)
-        val tapped = tapLabel("Universal Remote") || tapLabel("TV remote")
+        // A decorated expanded notification uses the header to collapse.
+        // Tap the actual content intent area of its collapsed system template.
+        val header = tapLabel("Universal Remote")
+        val tapped = tapLabel("Tap to open · Expand for controls") || tapLabel("TV remote")
         val fromShade = inst.waitForMonitorWithTimeout(lockedMonitor, 4000)
         inst.removeMonitor(lockedMonitor)
-        evidence.appendText("Notification tapped=$tapped, opened=${fromShade != null}\n")
+        evidence.appendText("Notification header=$header content=$tapped, opened=${fromShade != null}\n")
         shell("cmd statusbar collapse")
         assertTrue(km.isDeviceLocked)
         val compact = fromShade ?: inst.startActivitySync(QuickAccess.compact(app,"notification"))
@@ -170,9 +173,15 @@ class QuickAndroidTest {
         assertTrue(km.isDeviceLocked)
         until("socket still held") { !remote.state.value.live }
         shot("17-closed")
+        // Recreate in-memory ownership with only the saved profile, credential and ticket.
+        val restored = RemoteController(scope, memory, fixture)
+        inst.runOnMainSync {
+            app.session!!.scope.cancel()
+            app.session = Session(app, restored)
+        }
         card.actions[0].actionIntent.send()
         until("cold shortcut") { sent.contains(Command.Button(Key.VOLDOWN)) }
-        until("receiver did not release") { !remote.state.value.live }
+        until("receiver did not release") { !restored.state.value.live }
         checkNotNull(card.deleteIntent).send()
         Thread.sleep(400)
         val count = sent.size
@@ -180,7 +189,7 @@ class QuickAndroidTest {
         Thread.sleep(1100)
         assertEquals(count, sent.size)
         inst.runOnMainSync {
-            remote.options(memory.profiles.prefs.copy(locked=false))
+            restored.options(memory.profiles.prefs.copy(locked=false))
             QuickAccess.command(app,Key.HOME).send()
         }
         Thread.sleep(1200)
@@ -188,11 +197,20 @@ class QuickAndroidTest {
         assertTrue(km.isDeviceLocked)
         assertTrue(sent.none { it == Command.Button(Key.POWER) })
         inst.runOnMainSync {
-            remote.options(memory.profiles.prefs.copy(notification=false))
-            QuickAccess.remove(app)
+            restored.options(memory.profiles.prefs.copy(navigation=false, lifetime=Lifetime.Short))
+        }
+        inst.waitForIdleSync()
+        inst.runOnMainSync {
+            assertTrue(QuickAccess.post(app, tv.id))
+        }
+        until("volume-only card") { manager.activeNotifications.firstOrNull()?.notification?.timeoutAfter == Lifetime.Short.duration }
+        val simple = manager.activeNotifications.first().notification
+        assertTrue(simple.actions.all { it.isAuthenticationRequired })
+        assertEquals(Notification.VISIBILITY_SECRET, simple.visibility)
+        inst.runOnMainSync {
+            restored.options(memory.profiles.prefs.copy(notification=false))
             full.finish()
         }
-        manager.cancelAll()
         until("notification not removed") { manager.activeNotifications.isEmpty() }
         scope.cancel()
     }

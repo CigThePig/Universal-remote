@@ -8,12 +8,13 @@ class AccessTest {
         assertTrue(Lifetime.Short.valid(1799999))
         assertFalse(Lifetime.Short.valid(1800000))
         assertFalse(Lifetime.Evening.valid(7200000))
-        assertTrue(Lifetime.Manual.valid(86400000))
+        assertTrue(Lifetime.Extended.valid(86400000))
+        assertFalse(Lifetime.Extended.valid(259200000))
         Lifetime.entries.forEach { assertFalse(it.valid(-1)) }
     }
 
     @Test fun restartAndMigration() {
-        val prefs = Preferences(locked = true, notification = true, navigation = false, lifetime = Lifetime.Manual)
+        val prefs = Preferences(locked = true, notification = true, navigation = false, lifetime = Lifetime.Extended)
         val encoded = Profiles(prefs = prefs).encode()
         assertEquals(prefs, Profiles.decode(encoded).prefs)
         val old = org.json.JSONObject(encoded).apply {

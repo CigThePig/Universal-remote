@@ -12,9 +12,9 @@ enum class Appearance {
 enum class Lifetime(val label: String, val duration: Long) {
     Short("30 min", 1_800_000L),
     Evening("2 hours", 7_200_000L),
-    Manual("Until dismissed", 0L);
+    Extended("3 days", 259_200_000L);
 
-    fun valid(age: Long) = age >= 0 && (duration == 0L || age < duration)
+    fun valid(age: Long) = age in 0 until duration
 }
 
 data class Preferences(

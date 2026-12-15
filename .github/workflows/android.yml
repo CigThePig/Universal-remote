@@ -185,6 +185,6 @@ jobs:
           gh release create v0.1.0-rc4 --prerelease --target "$GITHUB_SHA" \
             --title 'Universal Remote 0.1.0-rc4' \
             --notes "Android 8+ · Samsung TVs on your home network. Download the APK on your phone. Temporary signing keys differ. Save any RC3 settings and have a way to approve pairing before removing RC3. Expand the notification for direct navigation, volume and playback. Locked access requires opt-in. Widget availability and opening the compact remote depend on the phone. See the [household guide](https://github.com/$GH_REPO/blob/$GITHUB_SHA/TESTING.md) and [signing options](https://github.com/$GH_REPO/blob/$GITHUB_SHA/SIGNING.md). Screens and recordings are from Android 17 emulation with a simulated TV." \
-            package/* RC4-Remote.jpg RC4-Quick.jpg Remote.png Compact.png RC4-Screens.zip screens/*.mp4
+            package/* RC4-Remote.jpg RC4-Quick.jpg Remote.png Compact.png RC4-Screens.zip screens/480dpi/navigation.png screens/480dpi/widget.png screens/480dpi/14-notification.png screens/480dpi/15-locked-shade.png screens/*.mp4
           gh release download v0.1.0-rc4 -p '*.apk' -D downloaded
           (cd downloaded && sha256sum -c ../package/SHA256SUMS)

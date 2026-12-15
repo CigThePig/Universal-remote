@@ -1,6 +1,6 @@
 # Keeping updates installable
 
-The public RC3 APK has a temporary CI certificate. Keep the same download for both phones. RC2 used a different key, so you must remove RC2 first. Removing the app deletes all private settings and pairing credentials. Switching to your permanent key later also requires a fresh installation. To avoid the second reset, set up the household build before installing RC3.
+The public RC4 APK has a temporary CI certificate. Keep the same download for both phones. The RC3 job deleted its key on exit, so you must remove RC3 first. Removing the app deletes all private settings and pairing credentials. Switching to your permanent key later also requires a fresh installation. To avoid the second reset, set up the household build before installing RC4.
 
 ## One-time owner setup
 

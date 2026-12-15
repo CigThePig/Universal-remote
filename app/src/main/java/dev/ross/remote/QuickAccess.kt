@@ -80,7 +80,7 @@ internal object QuickAccess {
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b = Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_quick)
             .setContentTitle("TV remote").setContentText(
-                if (settings.navigation) "Expand for arrows and volume" else "Expand for volume and mute"
+                if (settings.navigation) "Tap to open · Expand for controls" else "Expand for volume and mute"
             )
             .setVisibility(if (settings.locked) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_SECRET).setOnlyAlertOnce(true)
             .setDeleteIntent(dismiss).setShowWhen(false).setTimeoutAfter(life.duration).setContentIntent(open(c, "notification"))
