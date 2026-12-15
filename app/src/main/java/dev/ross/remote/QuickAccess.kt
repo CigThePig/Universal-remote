@@ -82,7 +82,7 @@ internal object QuickAccess {
             .setContentTitle("TV remote").setContentText(
                 if (settings.navigation) "Expand for arrows and volume" else "Expand for volume and mute"
             )
-            .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true)
+            .setVisibility(if (settings.locked) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_SECRET).setOnlyAlertOnce(true)
             .setDeleteIntent(dismiss).setShowWhen(false).setTimeoutAfter(life.duration).setContentIntent(open(c, "notification"))
             .setCategory(Notification.CATEGORY_STATUS).setColor(0xff006852.toInt())
         if (settings.navigation) {

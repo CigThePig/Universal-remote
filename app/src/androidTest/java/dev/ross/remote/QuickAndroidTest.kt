@@ -173,7 +173,7 @@ class QuickAndroidTest {
         card.actions[0].actionIntent.send()
         until("cold shortcut") { sent.contains(Command.Button(Key.VOLDOWN)) }
         until("receiver did not release") { !remote.state.value.live }
-        card.deleteIntent.send()
+        checkNotNull(card.deleteIntent).send()
         Thread.sleep(400)
         val count = sent.size
         card.actions[1].actionIntent.send()
