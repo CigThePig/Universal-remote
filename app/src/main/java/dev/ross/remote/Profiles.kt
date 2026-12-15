@@ -30,6 +30,8 @@ data class Preferences(
     val lifetime: Lifetime = Lifetime.Evening,
     val navigation: Boolean = true,
     val lockedVolumeKeys: Boolean = false,
+    val shortcutIcon: Boolean = false,
+    val deviceControls: Boolean = false,
 )
 
 data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Preferences()) {
@@ -41,6 +43,8 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
             .put("locked", prefs.locked)
             .put("lockedPower", prefs.lockedPower)
             .put("lockedVolume", prefs.lockedVolumeKeys)
+            .put("shortcutIcon", prefs.shortcutIcon)
+            .put("deviceControls", prefs.deviceControls)
             .put("notification", prefs.notification)
             .put("lifetime", prefs.lifetime.name)
             .put("navigation", prefs.navigation)
@@ -110,6 +114,8 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                     data.enumOr("lifetime", d.lifetime),
                     data.optBoolean("navigation", d.navigation),
                     data.optBoolean("lockedVolume", d.lockedVolumeKeys),
+                    data.optBoolean("shortcutIcon", false),
+                    data.optBoolean("deviceControls", false),
                 )
             val devices = data.optJSONArray("devices") ?: JSONArray()
             val tvs =

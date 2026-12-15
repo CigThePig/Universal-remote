@@ -189,6 +189,11 @@ class RemoteUiTest {
         shot("09-settings")
         tap("Quick access")
         shot("09-quick")
+        rule.runOnIdle { remote.options(prefs.profiles.prefs.copy(locked=true, deviceControls=true)) }
+        waitText("Open for this show")
+        shot("09-watch")
+        rule.onNodeWithText("Offer Device controls").performScrollTo()
+        shot("09-pickers")
         button("Close")
         button("Settings")
         tap("Advanced")

@@ -27,21 +27,36 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
     if (!ready) {
         Copy(stringResource(R.string.quick_connect_first))
         if (p.locked || p.notification) Primary(stringResource(R.string.quick_disable_all)) {
-            remote.options(p.copy(locked=false, lockedPower=false, lockedVolumeKeys=false, notification=false))
+            remote.options(p.copy(locked=false, lockedPower=false, lockedVolumeKeys=false, shortcutIcon=false, deviceControls=false, notification=false))
         }
         return
     }
     Eyebrow(stringResource(R.string.quick_lock_screen))
     Option(stringResource(R.string.quick_allow_locked), p.locked) {
-        remote.options(p.copy(locked=it, lockedPower=false, lockedVolumeKeys=false))
+        remote.options(p.copy(locked=it, lockedPower=false, lockedVolumeKeys=false, shortcutIcon=false, deviceControls=false))
     }
     Copy(stringResource(R.string.quick_locked_warning))
     if (p.locked) {
+        Primary(stringResource(R.string.watch_now)) { c.startActivity(QuickAccess.compact(c,"preview")) }
+        Copy(stringResource(R.string.watch_hint))
         Option(stringResource(R.string.quick_locked_power), p.lockedPower) { remote.options(p.copy(lockedPower=it)) }
         Option(stringResource(R.string.quick_locked_volume), p.lockedVolumeKeys) {
             remote.options(p.copy(lockedVolumeKeys=it))
         }
         Copy(stringResource(R.string.quick_locked_volume_help))
+    }
+    if (p.locked) {
+        Eyebrow(stringResource(R.string.experiments))
+        Option(stringResource(R.string.shortcut_option), p.shortcutIcon) {
+            remote.options(p.copy(shortcutIcon=it))
+        }
+        Copy(stringResource(R.string.shortcut_help))
+        if (Build.VERSION.SDK_INT >= 30) {
+            Option(stringResource(R.string.controls_option), p.deviceControls) {
+                remote.options(p.copy(deviceControls=it))
+            }
+            if (p.deviceControls) Copy(stringResource(R.string.controls_help))
+        }
     }
     HorizontalDivider()
     Option(stringResource(R.string.quick_notification), p.notification) { on ->
@@ -66,7 +81,7 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
     if (blocked || p.notification) TextButton(onClick={
         c.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName))
     }) { Text(stringResource(R.string.quick_notification_settings)) }
-    Primary(stringResource(R.string.quick_open_compact)) { c.startActivity(QuickAccess.compact(c,"preview")) }
+    if (!p.locked) Primary(stringResource(R.string.quick_open_compact)) { c.startActivity(QuickAccess.compact(c,"preview")) }
     Eyebrow(stringResource(R.string.quick_more_shortcuts))
     if (Build.VERSION.SDK_INT >= 33) {
         var hint by rememberSaveable { mutableIntStateOf(0) }

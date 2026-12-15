@@ -11,7 +11,7 @@
         android:networkSecurityConfig="@xml/network"
         android:theme="@style/Theme.Remote"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name">
+        android:label="${remoteLabel}">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -19,13 +19,32 @@
             </intent-filter>
         </activity>
         <activity android:name=".CompactActivity" android:exported="false"
-            android:excludeFromRecents="true" android:taskAffinity="dev.ross.remote.compact"
+            android:excludeFromRecents="true" android:taskAffinity="${applicationId}.compact"
             android:launchMode="singleTask" android:label="@string/tv_remote" />
         <!-- System UI can inspect this before onCreate. Only opted-in shortcuts target it. -->
         <activity android:name=".LockedRemoteActivity" android:exported="false"
             android:showWhenLocked="true" android:excludeFromRecents="true"
-            android:taskAffinity="dev.ross.remote.locked" android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.locked" android:launchMode="singleTask"
             android:label="@string/widget_open" />
+        <!-- Optional launcher for OEM app pickers. It accepts no commands or destinations. -->
+        <activity android:name=".TvShortcut" android:enabled="false" android:exported="true"
+            android:showWhenLocked="true" android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.shortcut" android:launchMode="singleTask"
+            android:icon="@mipmap/ic_tv" android:label="@string/shortcut_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".TvControls" android:enabled="false" android:exported="true"
+            android:permission="android.permission.BIND_CONTROLS" android:label="@string/tv_remote"
+            android:icon="@mipmap/ic_tv">
+            <intent-filter><action android:name="android.service.controls.ControlsProviderService" /></intent-filter>
+        </service>
+        <receiver android:name=".MuteWidget" android:exported="false" android:label="@string/widget_mute">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/mute_widget" />
+        </receiver>
         <receiver android:name=".QuickReceiver" android:exported="false" />
         <receiver android:name=".RemoteWidget" android:exported="false" android:label="@string/tv_remote">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

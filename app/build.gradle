@@ -14,12 +14,18 @@ android {
         applicationId = 'dev.ross.remote'
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = '0.1.0-rc4'
+        versionCode = 5
+        versionName = '0.1.0-rc5'
         def rev = System.getenv('GITHUB_SHA') ?: 'local'
         buildConfigField 'String', 'REVISION', '"' + rev.take(12) + '"'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }
+    // Disposable CI signatures cannot update RC4. Leave the paired copy installed.
+    if (project.hasProperty('parallelCandidate')) {
+        buildTypes.release.applicationIdSuffix = '.rc5'
+        buildTypes.release.manifestPlaceholders = [remoteLabel: '@string/candidate_name']
+    }
+    defaultConfig.manifestPlaceholders = [remoteLabel: '@string/app_name']
     buildFeatures {
         compose = true
         buildConfig = true

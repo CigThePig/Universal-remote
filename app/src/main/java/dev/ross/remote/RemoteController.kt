@@ -886,17 +886,20 @@ class RemoteController(
             )
     }
 
-    fun send(cmd: Command) {
+    fun send(cmd: Command) { enqueue(cmd) }
+
+    // Acceptance by the current session, never a claim that the TV changed state.
+    internal fun enqueue(cmd: Command): Boolean {
         val power = cmd is Command.Button && cmd.key == Key.POWER
         val now = clock()
         if (power && s.wakeGuard) {
             notice(t(R.string.ctl_wait_startup))
-            return
+            return false
         }
-        if (power && lastPowerRequest != 0L && now - lastPowerRequest in 0L..1_500_000_000L) return
+        if (power && lastPowerRequest != 0L && now - lastPowerRequest in 0L..1_500_000_000L) return false
         if (!active || !s.live) {
             notice(t(R.string.ctl_connect_first))
-            return
+            return false
         }
         // Install the timeout before queuing. A local provider may respond inline.
         if (cmd == Command.Apps) {
@@ -919,8 +922,9 @@ class RemoteController(
                 s = s.copy(appMessage = t(R.string.ctl_queue_full))
             }
             notice(t(R.string.ctl_busy))
-            return
+            return false
         }
         if (power) lastPowerRequest = now
+        return true
     }
 }

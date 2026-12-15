@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.net.*
 import android.os.Build
@@ -70,6 +71,15 @@ internal class Session(private val app: Application, injected: RemoteController?
         }
     }
 
+    private fun enable(name: String, enabled: Boolean) {
+        val component = ComponentName(app, "dev.ross.remote.$name")
+        val pm = app.packageManager
+        val state = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        if (pm.getComponentEnabledSetting(component) != state)
+            pm.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+    }
+
     init {
         scope.launch {
             remote.state.map { s ->
@@ -78,6 +88,11 @@ internal class Session(private val app: Application, injected: RemoteController?
             }.distinctUntilChanged().collect { (id, prefs, connected) ->
                 val previous = lastOptions
                 lastOptions = prefs
+                if (previous?.locked != prefs.locked || previous.shortcutIcon != prefs.shortcutIcon)
+                    enable("TvShortcut", prefs.locked && prefs.shortcutIcon)
+                if (Build.VERSION.SDK_INT >= 30 &&
+                    (previous?.locked != prefs.locked || previous.deviceControls != prefs.deviceControls))
+                    enable("TvControls", prefs.locked && prefs.deviceControls)
                 if (previous != null && previous.locked != prefs.locked) RemoteWidget.refresh(app)
                 if (previous != null && (previous.locked != prefs.locked ||
                         previous.lifetime != prefs.lifetime || previous.navigation != prefs.navigation)) {
@@ -155,21 +170,25 @@ internal class Session(private val app: Application, injected: RemoteController?
     private fun hint(text: Int) =
         android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_SHORT).show()
 
-    suspend fun quick(key: Key, ticket: String?, widget: Boolean) {
+    suspend fun quick(key: Key, ticket: String?, widget: Boolean, controlId: String? = null): Boolean {
         val before = remote.state.value
-        val tv = before.tv ?: return
+        val tv = before.tv ?: return false
         fun permitted(ignoreLock: Boolean = false): Boolean {
             val s = remote.state.value
             return !s.setup && s.saved && s.tv?.id == tv.id && s.tv?.quickEligible() == true &&
                 app.localAllowed() && (ignoreLock || !app.lockedNow || s.prefs.locked) &&
-                (widget || (s.prefs.notification && QuickAccess.valid(app, tv.id, ticket)))
+                when {
+                    controlId != null -> s.controlKey(controlId) == key
+                    widget -> true
+                    else -> s.prefs.notification && QuickAccess.valid(app, tv.id, ticket)
+                }
         }
-        if (key !in QuickAccess.keys || pendingTaps >= 6) return
+        if (key !in QuickAccess.keys || pendingTaps >= 6) return false
         if (!permitted()) {
             // A current shortcut tapped on a lock screen without locked access. The pad on
             // a swipe-only lock screen has no system unlock prompt, so say why nothing happened.
             if (permitted(ignoreLock = true)) hint(R.string.quick_unlock)
-            return
+            return false
         }
         pendingTaps++
         val owner = Any()
@@ -183,11 +202,12 @@ internal class Session(private val app: Application, injected: RemoteController?
                 ready.attempt != start.attempt) {
                 remote.systemEvent("Shortcut expired or unavailable")
                 if (permitted()) hint(R.string.quick_reconnect)
-                return
+                return false
             }
-            remote.systemEvent(if (widget) "Widget" else "Notification")
-            remote.send(Command.Button(key))
+            remote.systemEvent(if (controlId != null) "Device controls" else if (widget) "Widget" else "Notification")
+            if (!remote.enqueue(Command.Button(key))) return false
             delay(350)
+            return true
         } finally { pendingTaps--; release(owner) }
     }
 }

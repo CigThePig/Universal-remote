@@ -90,6 +90,15 @@ internal object QuickAccess {
             .setVisibility(if (settings.locked) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_SECRET).setOnlyAlertOnce(true)
             .setDeleteIntent(dismiss).setShowWhen(false).setTimeoutAfter(life.duration).setContentIntent(open(c, "notification"))
             .setCategory(Notification.CATEGORY_STATUS).setColor(0xff006852.toInt())
+        // Reuse the action tokens below. Creating a second PendingIntent with
+        // FLAG_CANCEL_CURRENT for the same key would silently break the strip.
+        val actions = volume.associateWith { command(c, it, ticket) }
+        if (settings.locked) {
+            val row = RemoteViews(c.packageName, R.layout.instant)
+            row.setOnClickPendingIntent(R.id.open, open(c, "notification"))
+            strip.forEach { (id, key) -> row.setOnClickPendingIntent(id, actions.getValue(key)) }
+            b.setStyle(Notification.DecoratedCustomViewStyle()).setCustomContentView(row)
+        }
         if (settings.navigation) {
             val controls = RemoteViews(c.packageName, R.layout.navigation_pad)
             bindPad(c, controls, ticket)
@@ -97,7 +106,7 @@ internal object QuickAccess {
         }
         volume.zip(listOf(R.string.quick_vol_down, R.string.widget_silence, R.string.quick_vol_up).map(c::getString)).forEach { (key, label) ->
             b.addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_quick),
-                label, command(c, key, ticket)).apply {
+                label, actions.getValue(key)).apply {
                     if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(!settings.locked)
                 }.build())
         }
@@ -162,6 +171,17 @@ class RemoteTile : TileService() {
         if (Build.VERSION.SDK_INT >= 34)
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
         else startActivityAndCollapse(intent)
+    }
+}
+
+class MuteWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        manager.updateAppWidget(ids, views(context))
+    }
+    companion object {
+        fun views(c: Context) = RemoteViews(c.packageName, R.layout.mute_widget).apply {
+            setOnClickPendingIntent(R.id.mute, QuickAccess.command(c, Key.MUTE))
+        }
     }
 }
 

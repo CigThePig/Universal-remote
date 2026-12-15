@@ -6,7 +6,15 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
@@ -21,18 +29,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-class LockedRemoteActivity : CompactActivity()
+class TvShortcut : LockedRemoteActivity()
+
+open class LockedRemoteActivity : CompactActivity()
+
+internal data class Press(val key: Key, val count: Int)
 
 open class CompactActivity : ComponentActivity() {
     private var attached = false
     private var lastVolume = 0L
+    private val held = mutableSetOf<Int>()
+    private var feedback by mutableStateOf<Press?>(null)
+    private fun allowedEntry(p: Preferences) = when (this) {
+        is TvShortcut -> p.locked && p.shortcutIcon
+        is LockedRemoteActivity -> p.locked
+        else -> !lockedNow
+    }
+
+    private fun dispatch(cmd: Command) {
+        if (cmd is Command.Button && session.remote.enqueue(cmd)) {
+            val last = feedback
+            feedback = Press(cmd.key, if (last?.key == cmd.key) last.count + 1 else 1)
+        }
+    }
 
     // Every control re-checks consent, the shown TV and the lock state at tap time.
     // The question dialog holds window focus, so it counts while it is showing.
     private fun controlsAllowed(power: Boolean, shown: String?): Boolean {
         val now = session.remote.state.value
         return !isFinishing && attached && (hasWindowFocus() || now.confirmPower) &&
-            now.tv?.id == shown && now.tv?.quickEligible() == true &&
+            allowedEntry(now.prefs) && localAllowed() && !now.setup && now.saved && now.tv?.id == shown && now.tv?.quickEligible() == true &&
             (now.prefs.locked || !lockedNow) && (!power || now.prefs.lockedPower)
     }
 
@@ -43,22 +69,32 @@ open class CompactActivity : ComponentActivity() {
         val s = session.remote.state.value
         val enabled =
             if (lockedNow) s.prefs.locked && s.prefs.lockedVolumeKeys else s.prefs.volumeKeys
-        return enabled && s.live && controlsAllowed(false, s.tv?.id)
+        return enabled && hasWindowFocus() && s.live && controlsAllowed(false, s.tv?.id)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (!useVolume(keyCode)) return super.onKeyDown(keyCode, event)
-        if (event.repeatCount == 0 || event.eventTime - lastVolume >= 140) {
+        if (event.repeatCount == 0) {
+            held.remove(keyCode)
+            if (!useVolume(keyCode)) return super.onKeyDown(keyCode, event)
+            held.add(keyCode)
+        }
+        if (keyCode !in held) return super.onKeyDown(keyCode, event)
+        if (useVolume(keyCode) && (event.repeatCount == 0 || event.eventTime - lastVolume >= 145)) {
             lastVolume = event.eventTime
-            session.remote.send(
-                Command.Button(if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) Key.VOLUP else Key.VOLDOWN)
-            )
+            if (event.repeatCount == 0 && session.remote.state.value.prefs.haptics)
+                window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            dispatch(Command.Button(if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) Key.VOLUP else Key.VOLDOWN))
         }
         return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
-        useVolume(keyCode) || super.onKeyUp(keyCode, event)
+        held.remove(keyCode) || super.onKeyUp(keyCode, event)
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) held.clear()
+    }
 
     @Suppress("DEPRECATION")
     private fun configure(allowed: Boolean) {
@@ -69,24 +105,37 @@ open class CompactActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        val optedIn = session.remote.state.value.prefs.locked
-        if (this is LockedRemoteActivity && !optedIn) {
+        enableEdgeToEdge()
+        val initial = session.remote.state.value
+        if (!allowedEntry(initial.prefs)) {
             configure(false)
             finish()
             return
         }
-        configure(this is LockedRemoteActivity && optedIn)
+        configure(this is LockedRemoteActivity)
         setContent {
             val remote = session.remote
             val s by remote.state.collectAsStateWithLifecycle()
-            LaunchedEffect(s.prefs.locked) {
-                configure(this@CompactActivity is LockedRemoteActivity && s.prefs.locked)
-                if (this@CompactActivity is LockedRemoteActivity && !s.prefs.locked) finish()
+            LaunchedEffect(s.prefs, s.tv?.id, s.setup) {
+                if (!allowedEntry(s.prefs) || s.setup || s.tv?.id != initial.tv?.id) finish()
             }
-            MaterialTheme(colorScheme = midnight) {
+            LaunchedEffect(feedback) { delay(900); feedback = null }
+            val dark = when(s.prefs.appearance) {
+                Appearance.System -> isSystemInDarkTheme()
+                Appearance.Dark -> true
+                Appearance.Light -> false
+            }
+            val view = LocalView.current
+            SideEffect {
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            BackHandler(enabled = !s.confirmPower) { finish() }
+            MaterialTheme(colorScheme = if (dark) midnight else pearl) {
                 CompositionLocalProvider(LocalHaptics provides s.prefs.haptics) {
-                    Compact(s, remote, { finish() }) { controlsAllowed(it, s.tv?.id) }
+                    Compact(s, remote, { finish() }, feedback, ::dispatch) { controlsAllowed(it, initial.tv?.id) }
                 }
             }
         }
@@ -95,13 +144,13 @@ open class CompactActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val s = session.remote.state.value
-        if (isFinishing || (this is LockedRemoteActivity && !s.prefs.locked) || (!s.prefs.locked && lockedNow) || !s.saved || s.tv?.quickEligible() != true || s.setup || !localAllowed()) {
+        if (isFinishing || !allowedEntry(s.prefs) || !s.saved || s.tv?.quickEligible() != true || s.setup || !localAllowed()) {
             finish()
             return
         }
         attached = true
         session.acquire(this)
-        session.remote.systemEvent(when (intent.action) {
+        session.remote.systemEvent(if (this is TvShortcut) "TV Quick opened" else when (intent.action) {
             "tile" -> "Tile opened"
             "widget" -> "Widget opened"
             "notification" -> "Notification opened"
@@ -112,6 +161,8 @@ open class CompactActivity : ComponentActivity() {
     override fun onStop() {
         if (attached) session.release(this)
         attached = false
+        feedback = null
+        held.clear()
         super.onStop()
     }
 }
@@ -144,54 +195,87 @@ internal fun PowerQuestion(s: State, remote: RemoteController, allowed: () -> Bo
 }
 
 @Composable
-internal fun Compact(s: State, remote: RemoteController, close: () -> Unit, allowed: (Boolean) -> Boolean) {
+internal fun Compact(
+    s: State, remote: RemoteController, close: () -> Unit, feedback: Press?,
+    send: (Command) -> Unit, allowed: (Boolean) -> Boolean
+) {
     val c = colors
     fun press(command: Command) {
-        if (s.live && allowed(false)) remote.send(command)
+        if (s.live && allowed(false)) send(command)
     }
     fun hit(key: Key) = press(Command.Button(key))
-    Surface(color = c.background, modifier = Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
-            val diameter = minOf(268.dp, maxWidth - 68.dp, (maxHeight - 386.dp).coerceAtLeast(200.dp))
-            Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.tv_remote), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    val surface = Brush.verticalGradient(listOf(c.background, c.background, c.secondaryContainer.copy(.46f)))
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.background).background(surface)
+        .safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
+        val scroll = rememberScrollState()
+        var expanded by rememberSaveable { mutableStateOf(maxHeight >= 560.dp) }
+        val diameter = minOf(270.dp, maxWidth - 62.dp, (maxHeight - 365.dp).coerceAtLeast(204.dp))
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(scroll)
+            .padding(horizontal = 22.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tv_remote), fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(Modifier.size(8.dp).background(if (s.live) c.primary else c.outline, CircleShape))
                         Text(stringResource(when {
                             s.checkingPower -> R.string.ui_checking_tv
                             s.wakeGuard -> R.string.ui_starting_tv
                             s.recentPowerOff -> R.string.ui_power_requested
                             else -> s.status.res
-                        }),color = if(s.live) c.primary else c.onSurfaceVariant)
+                        }), color = if (s.live) c.primary else c.onSurfaceVariant)
                     }
-                    if (s.prefs.lockedPower) Action(stringResource(R.string.key_power), icon=Glyph.POWER,
+                }
+                if (s.prefs.lockedPower) {
+                    Action(stringResource(R.string.key_power), icon=Glyph.POWER,
                         background=c.error.copy(.12f), tint=c.error) { if (allowed(true)) remote.power() }
                     Spacer(Modifier.width(12.dp))
-                    Action(stringResource(R.string.compact_close), icon=Glyph.CLOSE, click=close)
                 }
-                if (s.live) {
-                    Pad(diameter, ::press)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf(Key.RETURN to Glyph.RETURN, Key.HOME to Glyph.HOME,
-                            Key.PLAY to Glyph.PLAY, Key.PAUSE to Glyph.PAUSE).forEach { (key, icon) ->
-                            Action(key.text(), Modifier.weight(1f).height(60.dp), icon) { hit(key) }
+                Action(stringResource(R.string.compact_close), icon=Glyph.CLOSE, click=close)
+            }
+            if (s.live) {
+                AnimatedVisibility(visible = expanded) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Pad(diameter, ::press)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Action(Key.RETURN.text(), Modifier.weight(1f).height(56.dp), Glyph.RETURN) { hit(Key.RETURN) }
+                            Action(Key.HOME.text(), Modifier.weight(1f).height(56.dp), Glyph.HOME) { hit(Key.HOME) }
+                            Rocker(Modifier.weight(2.3f), false, ::hit)
                         }
                     }
-                    Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Rocker(Modifier.weight(1f), true, ::hit)
-                        Action(stringResource(R.string.key_mute),Modifier.size(56.dp),Glyph.MUTE) { hit(Key.MUTE) }
-                        Rocker(Modifier.weight(1f), false, ::hit)
-                    }
-                } else if (s.status in listOf(Status.STARTING,Status.WAKE,Status.CONNECTING,Status.PAIR)) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                } else if (s.status == Status.AUTH || s.status == Status.CHANGED || !s.permission) {
-                    Copy(stringResource(R.string.compact_unlock_reconnect))
-                } else {
-                    Copy(stringResource(R.string.compact_same_wifi))
-                    Primary(stringResource(R.string.ui_reconnect)) { if (allowed(false)) remote.retry() }
                 }
-                Text(stringResource(R.string.compact_quick_controls), color=c.onSurfaceVariant, fontSize=13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Action(stringResource(if (expanded) R.string.compact_reduce else R.string.compact_expand),
+                        Modifier.weight(1f).height(58.dp), Glyph.PAD, background = if (expanded) c.secondaryContainer else c.surfaceVariant,
+                        tint = if (expanded) c.onSecondaryContainer else c.onSurface) { expanded = !expanded }
+                    Action(Key.PLAY.text(), Modifier.weight(1f).height(58.dp), Glyph.PLAY) { hit(Key.PLAY) }
+                    Action(Key.PAUSE.text(), Modifier.weight(1f).height(58.dp), Glyph.PAUSE) { hit(Key.PAUSE) }
+                }
+                Row(Modifier.background(c.surface, RoundedCornerShape(40.dp)).padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((key, icon) in listOf(Key.VOLDOWN to Glyph.MINUS, Key.MUTE to Glyph.MUTE, Key.VOLUP to Glyph.PLUS)) {
+                        val mute = key == Key.MUTE
+                        Action(key.text(), Modifier.weight(if (mute) 1.25f else 1f).height(70.dp), icon,
+                            size = 28.dp, repeat = !mute,
+                            background = if (mute) c.primary else Color.Transparent,
+                            tint = if (mute) c.onPrimary else c.onSurface) { hit(key) }
+                    }
+                }
+                val message = when {
+                    feedback == null -> stringResource(R.string.ui_vol)
+                    feedback.count == 1 -> feedback.key.text()
+                    else -> stringResource(R.string.compact_feedback, feedback.key.text(), feedback.count)
+                }
+                Text(message, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    color = if (feedback == null) c.onSurfaceVariant else c.primary)
+            } else if (s.status in listOf(Status.STARTING,Status.WAKE,Status.CONNECTING,Status.PAIR)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (s.status == Status.AUTH || s.status == Status.CHANGED || !s.permission) {
+                Copy(stringResource(R.string.compact_unlock_reconnect))
+            } else {
+                Copy(stringResource(R.string.compact_same_wifi))
+                Primary(stringResource(R.string.ui_reconnect)) { if (allowed(false)) remote.retry() }
             }
         }
     }

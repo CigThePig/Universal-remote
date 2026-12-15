@@ -42,7 +42,7 @@ internal val midnight =
         outline = Color(0xff85939e),
         error = Color(0xffff9f9b),
     )
-private val pearl =
+internal val pearl =
     lightColorScheme(
         background = Color(0xffedf2f5),
         surface = Color.White,

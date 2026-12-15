@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 adb shell getprop ro.build.version.sdk
-adb install -r package/UniversalRemote-0.1.0-rc4.apk
-adb shell am start -W -n dev.ross.remote/.MainActivity | tee screens-startup.txt
+adb install -r package/UniversalRemote-0.1.0-rc5.apk
+pkg=dev.ross.remote
+if [[ "${SIDE_BY_SIDE:-}" == true ]]; then pkg+=.rc5; fi
+adb shell am start -W -n "$pkg/dev.ross.remote.MainActivity" | tee screens-startup.txt
 sleep 2
-adb shell dumpsys meminfo dev.ross.remote | grep 'TOTAL PSS' || true
+adb shell dumpsys meminfo "$pkg" | grep 'TOTAL PSS' || true
 grep -q "Status: ok" screens-startup.txt
-adb uninstall dev.ross.remote
+adb uninstall "$pkg"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 for density in 420 480; do
@@ -47,7 +49,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "$(adb shell getprop ro.product.model | t
   adb shell settings put secure lock_screen_show_silent_notifications 1
   adb shell settings put secure lock_screen_allow_private_notifications 1
   adb shell settings put secure lock_screen_lock_after_timeout 0
-  adb shell screenrecord --time-limit 115 --bit-rate 2200000 /sdcard/quick.mp4 &
+  adb shell screenrecord --time-limit 165 --bit-rate 2200000 /sdcard/quick.mp4 &
   quick=$!
   adb shell am instrument -w -e secureEmulator yes -e class dev.ross.remote.QuickAndroidTest dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee screens/secure.txt
   adb shell "pkill -INT -x screenrecord" || true

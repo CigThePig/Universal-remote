@@ -1,0 +1,4 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="48dp" android:minHeight="48dp" android:resizeMode="none" android:targetCellWidth="1" android:targetCellHeight="1" android:previewLayout="@layout/mute_widget"
+    android:initialLayout="@layout/mute_widget" android:initialKeyguardLayout="@layout/mute_widget"
+    android:widgetCategory="home_screen|keyguard" android:updatePeriodMillis="0"/>
