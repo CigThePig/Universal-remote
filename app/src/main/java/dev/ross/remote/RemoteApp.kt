@@ -360,7 +360,7 @@ private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit
                 Status.STARTING ->
                     "Give your TV a moment to start. Keep the remote open."
                 Status.AUTH ->
-                    "Check External Device Manager → Device Connect Manager → Device List on the TV. Remove a denied entry, then choose Pair again."
+                    "Check External Device Manager → Device Connection Manager → Device List on the TV. Remove a denied entry, then choose Pair again."
                 else -> s.problem.ifEmpty { "Reconnect or choose another TV." }
             }
         )

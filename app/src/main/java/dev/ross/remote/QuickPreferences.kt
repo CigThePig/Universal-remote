@@ -33,7 +33,7 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
     Option("Allow while locked", p.locked) {
         remote.options(p.copy(locked=it, lockedPower=false))
     }
-    Copy("Anyone holding your locked phone can use the TV buttons you allow. Your phone stays locked.")
+    Copy("Use the notification or tile to open the remote. Anyone holding your locked phone can use the TV buttons you allow.")
     if (p.locked) Option("Include power", p.lockedPower) { remote.options(p.copy(lockedPower=it)) }
     HorizontalDivider()
     Option("Remote notification", p.notification) { on ->
@@ -45,7 +45,7 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
             remote.options(p.copy(notification=on && !blocked))
         }
     }
-    Copy("After connecting, keep volume and mute handy for two hours. Tap the notification for the compact remote. Requires a saved pairing token.")
+    Copy("After connecting, keep volume and mute handy for two hours. Tap the notification for the compact remote. Requires secure pairing.")
     if (blocked) TextButton(onClick={
         c.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName))
     }) { Text("Phone notification settings") }

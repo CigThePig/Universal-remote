@@ -403,4 +403,35 @@ class ControllerTest {
         assertTrue(opens.isEmpty())
         assertEquals(Status.AUTH,remote.state.value.status)
     }
+
+    @Test fun resumeAfterStandbyChecksForExternalStartupWithoutToggling() = runTest {
+        var now = 1L
+        val remote = RemoteController(backgroundScope, store, fake) { now }
+        remote.foreground(true, "Wi-Fi", 1L)
+        remote.select(tv)
+        runCurrent()
+        val first = remote.state.value.attempt
+        shutdown = true
+        remote.send(Command.Button(Key.POWER))
+        runCurrent()
+        assertEquals(Status.STANDBY, remote.state.value.status)
+        remote.background()
+        now += 20_000_000_000L
+        remote.savedOnly = true
+        remote.foreground(true, "Wi-Fi", 1L)
+        runCurrent()
+        assertEquals(1, opens.size)
+        remote.background()
+        remote.savedOnly = false
+        remote.foreground(true, "Wi-Fi", 1L)
+        runCurrent()
+        assertTrue(remote.state.value.live)
+        assertTrue(remote.state.value.attempt > first)
+        assertEquals(1, calls.size)
+        assertEquals(0, wakeCount)
+        val active = remote.state.value.attempt
+        remote.select(other)
+        runCurrent()
+        assertTrue(remote.state.value.attempt > active)
+    }
 }

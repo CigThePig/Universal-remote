@@ -71,12 +71,36 @@ class QuickAndroidTest {
         shell("cmd statusbar expand-notifications")
         shot("14-notification")
         shell("cmd statusbar collapse")
+        // Render the actual RemoteViews at a launcher-like size. This isn't a launcher screenshot.
+        val density = full.resources.displayMetrics.density
+        lateinit var widget: Bitmap
         inst.runOnMainSync {
             val view=RemoteWidget.views(app).apply(full,FrameLayout(full))
+            fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp*density).toInt(),View.MeasureSpec.EXACTLY)
+            view.measure(exact(316),exact(64))
+            view.layout(0,0,view.measuredWidth,view.measuredHeight)
+            widget = Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(widget))
             view.findViewById<View>(R.id.up).performClick()
         }
+        File(app.getExternalFilesDir(null),"screens/widget.png").outputStream().use {
+            widget.compress(Bitmap.CompressFormat.PNG,100,it)
+        }
+        widget.recycle()
         until("widget volume") { sent.contains(Command.Button(Key.VOLUP)) }
-        val compact=inst.startActivitySync(QuickAccess.compact(app,"notification"))
+        // Put the real tile on the first page of the disposable emulator's system panel.
+        shell("settings put secure sysui_qs_tiles 'custom(dev.ross.remote/.RemoteTile),internet,bt,flashlight'")
+        shell("cmd statusbar expand-settings")
+        shot("14-settings-tile")
+        val monitor = inst.addMonitor(CompactActivity::class.java.name, null, false)
+        shell("cmd statusbar click-tile dev.ross.remote/.RemoteTile")
+        val viaTile = inst.waitForMonitorWithTimeout(monitor, 4500)
+        inst.removeMonitor(monitor)
+        shell("cmd statusbar collapse")
+        File(app.getExternalFilesDir(null),"screens/tile.txt").writeText(
+            if (viaTile != null) "Compact remote opened by system tile" else "Tile launch unverified"
+        )
+        val compact = viaTile ?: inst.startActivitySync(QuickAccess.compact(app,"notification"))
         until("compact remote not ready") { remote.state.value.live && compact.hasWindowFocus() }
         shot("15-compact")
         shell("input keyevent 223")

@@ -29,7 +29,7 @@ jobs:
         run: |
           grep -A1 'class="counter"' app/build/reports/tests/testDebugUnitTest/index.html || true
           grep -E 'Warning:|errors, ' app/build/reports/lint-results-debug.txt || true
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
           name: reports
@@ -71,7 +71,7 @@ jobs:
           stat -c '%s bytes' *.apk
           sha256sum *.apk | tee SHA256SUMS
           echo "$GITHUB_SHA  run $GITHUB_RUN_ID" > revision.txt
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: UniversalRemote-0.1.0-rc3
           path: package/
@@ -95,8 +95,92 @@ jobs:
             python3 -m pip install --quiet Pillow
             python3 ci/gallery.py
           fi
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
           name: Remote-screens
           path: screens/
+
+  household:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/samsung-android' && vars.HOUSEHOLD_SIGNING == 'true'
+    needs: [verify, emulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: household
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: UniversalRemote-0.1.0-rc3
+          path: tested
+      - name: Check candidate
+        working-directory: tested
+        run: sha256sum -c SHA256SUMS && grep -F "$GITHUB_SHA" revision.txt
+      # No project checkout or Gradle code in this job. Approve the exact workflow before use.
+      - name: Sign a separate copy with the protected household identity
+        env:
+          KEYSTORE: ${{ secrets.HOUSEHOLD_P12 }}
+          STORE_PASS: ${{ secrets.HOUSEHOLD_PASSWORD }}
+          CERT: ${{ vars.HOUSEHOLD_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          file="$(mktemp)"
+          trap 'rm -f "$file"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$file"
+          unset KEYSTORE
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          mkdir signed
+          apk=UniversalRemote-0.1.0-rc3.apk
+          "$signer" sign --ks "$file" --ks-type PKCS12 --ks-key-alias household --ks-pass env:STORE_PASS --key-pass env:STORE_PASS --out "signed/$apk" "tested/$apk"
+          unset STORE_PASS
+          cd signed
+          "$signer" verify --print-certs "$apk" > certificate.txt
+          test -n "$CERT"
+          test "$(awk '/certificate SHA-256 digest:/{print $NF}' certificate.txt)" = "$CERT"
+          rm -f *.idsig
+          sha256sum "$apk" > SHA256SUMS
+          cp ../tested/revision.txt .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Household-signed
+          path: signed/
+
+  prerelease:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/samsung-android' && vars.HOUSEHOLD_SIGNING != 'true' && github.event.head_commit.message == 'Publish verified Universal Remote RC3'
+    needs: [verify, emulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: UniversalRemote-0.1.0-rc3
+          path: package
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: Remote-screens
+          path: screens
+      - name: Publish candidate and verify public download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          (cd package && sha256sum -c SHA256SUMS && grep -F "$GITHUB_SHA" revision.txt)
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/feature/samsung-android" --jq .object.sha)" = "$GITHUB_SHA"
+          cp screens/420dpi/preview.jpg RC3-Remote.jpg
+          cp screens/480dpi/preview.jpg RC3-Quick.jpg
+          cp screens/480dpi/16-locked.png Compact.png
+          cp screens/420dpi/05-remote-dark.png Remote.png
+          zip -q -r RC3-Screens.zip screens -x '*.mp4'
+          gh release create v0.1.0-rc3 --prerelease --target "$GITHUB_SHA" \
+            --title 'Universal Remote 0.1.0-rc3' \
+            --notes "Android 8+ · Samsung TVs on your home network. Download the APK on your phone. Temporary signing keys differ. Save any RC2 observations and have a way to approve pairing before removing RC2. This build adds smart power, one-tap apps and optional quick controls. See the [household guide](https://github.com/$GH_REPO/blob/$GITHUB_SHA/TESTING.md) and [signing options](https://github.com/$GH_REPO/blob/$GITHUB_SHA/SIGNING.md). Screens and recordings are from Android 17 emulation with a simulated TV." \
+            package/* RC3-Remote.jpg RC3-Quick.jpg Remote.png Compact.png RC3-Screens.zip screens/*.mp4
+          gh release download v0.1.0-rc3 -p '*.apk' -D downloaded
+          (cd downloaded && sha256sum -c ../package/SHA256SUMS)

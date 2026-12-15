@@ -20,7 +20,13 @@ for density in 420 480; do
   adb shell wm size | tee "$dest/display.txt"
   adb shell wm density | tee -a "$dest/display.txt"
   if [[ "$density" == 420 ]]; then
-    adb shell screenrecord --time-limit 130 --bit-rate 2200000 /sdcard/remote.mp4 &
+    # Start on the real discovery screen, skipping system boot and instrument setup.
+    adb shell 'for i in $(seq 1 85); do
+      if [ -s /sdcard/Android/data/dev.ross.remote/files/screens/02-search.png ]; then
+        exec screenrecord --time-limit 130 --bit-rate 3400000 /sdcard/remote.mp4
+      fi
+      sleep 1
+    done' &
     recorder=$!
   fi
   adb shell am instrument -w -e class dev.ross.remote.RemoteUiTest dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee "$dest/run.txt"

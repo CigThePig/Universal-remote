@@ -1,0 +1,10 @@
+<resources>
+    <string name="widget_open">Open TV remote</string>
+    <string name="widget_down">TV volume down</string>
+    <string name="widget_mute">Mute TV</string>
+    <string name="widget_up">TV volume up</string>
+    <string name="widget_label">TV</string>
+    <string name="widget_minus">−</string>
+    <string name="widget_silence">Mute</string>
+    <string name="widget_plus">+</string>
+</resources>

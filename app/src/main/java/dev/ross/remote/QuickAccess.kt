@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.service.quicksettings.TileService
 import android.widget.RemoteViews
+import androidx.core.content.edit
 import java.util.UUID
 import kotlinx.coroutines.*
 
@@ -57,8 +58,11 @@ internal object QuickAccess {
             })
         if (!enabled(c)) return false
         val ticket = UUID.randomUUID().toString()
-        prefs(c).edit().putString("ticket",ticket).putString("tv",tv)
-            .putLong("start",SystemClock.elapsedRealtime()).apply()
+        prefs(c).edit {
+            putString("ticket", ticket)
+            putString("tv", tv)
+            putLong("start", SystemClock.elapsedRealtime())
+        }
         val b = Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_quick)
             .setContentTitle("TV remote").setContentText("Tap for controls  ·  Available for 2 hours")
             .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true)
@@ -77,7 +81,7 @@ internal object QuickAccess {
     fun remove(c: Context) {
         if (prefs(c).contains("ticket")) {
             c.getSystemService(NotificationManager::class.java)!!.cancel(ID)
-            prefs(c).edit().clear().apply()
+            prefs(c).edit { clear() }
         }
     }
 }
@@ -97,13 +101,31 @@ class QuickReceiver : BroadcastReceiver() {
 }
 
 class RemoteTile : TileService() {
+    override fun onStartListening() {
+        super.onStartListening()
+        qsTile?.apply {
+            state = android.service.quicksettings.Tile.STATE_INACTIVE
+            updateTile()
+        }
+    }
+
+    override fun onClick() {
+        super.onClick()
+        if (isLocked && !session.remote.state.value.prefs.locked) unlockAndRun { openRemote() }
+        else openRemote()
+    }
+
     // The PendingIntent overload was added in API 34. The old call only runs on 26–33.
     @Suppress("DEPRECATION")
     @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
-    override fun onClick() {
-        super.onClick()
-        if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(QuickAccess.open(this, "tile"))
-        else startActivityAndCollapse(QuickAccess.compact(this, "tile"))
+    private fun openRemote() {
+        val s = session.remote.state.value
+        val intent = if (!s.setup && s.saved && s.tv?.quickEligible() == true && localAllowed())
+            QuickAccess.compact(this, "tile")
+        else Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= 34)
+            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+        else startActivityAndCollapse(intent)
     }
 }
 

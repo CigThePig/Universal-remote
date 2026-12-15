@@ -113,6 +113,7 @@ class RemoteController(
     private val scope: CoroutineScope,
     private val store: Store,
     private val provider: Provider,
+    private val clock: () -> Long = System::nanoTime,
 ) {
     private val initial = store.profiles
     private val mutable =
@@ -142,7 +143,7 @@ class RemoteController(
     fun dismissPower() { s = s.copy(confirmPower = false) }
 
     fun power() {
-        val now = System.nanoTime()
+        val now = clock()
         if (!active || s.confirmPower || powerTap?.let { now - it in 0..2_500_000_000L } == true) return
         powerTap = now
         val tv = s.tv ?: return
@@ -183,6 +184,7 @@ class RemoteController(
     private var selection = 0L
     private var awaitingSocketReply = false
     private var lastLaunch = 0L
+    private var nextAttempt = 0L
     private var powerAt = 0L
     private var offHint: Job? = null
     private var networkId: Long? = null
@@ -326,7 +328,7 @@ class RemoteController(
         if (!s.live || !active || s.busy || !validAppId(app.id)) return
         if (method == Method.DIAL && dialName(app.id) == null) return
         if (method == Method.SECURE && (tv.pin.isBlank() || tv.plain)) return
-        val now = System.nanoTime()
+        val now = clock()
         if (launch && lastLaunch != 0L && now - lastLaunch in 0..1_500_000_000L) {
             notice("Wait a moment before another launch.")
             return
@@ -360,8 +362,8 @@ class RemoteController(
                 s = s.copy(appMessage = if (everyday) when (result.status) {
                     AppStatus.VISIBLE -> "The TV reports the app is open."
                     AppStatus.RUNNING -> "The app is running. Check the TV screen."
-                    AppStatus.MISSING, AppStatus.DENIED, AppStatus.UNSUPPORTED -> "Couldn’t open it this way. Try launch options."
-                    else -> "Check your TV. If nothing changed, try launch options."
+                    AppStatus.MISSING, AppStatus.DENIED, AppStatus.UNSUPPORTED -> "Couldn’t open it this way. Tap Manage to change how it opens."
+                    else -> "Check your TV. If nothing changed, tap Manage."
                 } else "$response · ${result.status.message}")
         }
     }
@@ -419,7 +421,9 @@ class RemoteController(
         } else if (
             !s.setup &&
                 s.tv != null &&
-                s.status !in listOf(Status.AUTH, Status.CHANGED, Status.STANDBY)
+                s.status !in listOf(Status.AUTH, Status.CHANGED) &&
+                (s.status != Status.STANDBY ||
+                    (!savedOnly && clock() - powerAt > 15_000_000_000L))
         ) {
             connect(s.tv!!)
         }
@@ -522,6 +526,7 @@ class RemoteController(
         val tv = if (old == null) found else mergeInfo(old, found)
         val history = s.history.filter { "Discovery ·" in it }.takeLast(3)
         lastLaunch = 0L
+        powerTap = null
         powerAt = 0L
         lastPowerRequest = 0L
         s =
@@ -560,7 +565,7 @@ class RemoteController(
             s.copy(
                 tv = target,
                 status = if (wake) Status.WAKE else Status.CONNECTING,
-                attempt = s.attempt + 1,
+                attempt = ++nextAttempt,
                 setup = false,
                 problem = "",
                 allowPlain = false,
@@ -618,9 +623,9 @@ class RemoteController(
                 var attempts = 0
                 var recoveringWake = wake
                 var searched = false
-                var since = System.nanoTime()
+                var since = clock()
                 while (isActive) {
-                    if (attempts > 0) s = s.copy(attempt = s.attempt + 1)
+                    if (attempts > 0) s = s.copy(attempt = ++nextAttempt)
                     val channel = Channel<Command>(8)
                     queue = channel
                     var failure = Failure.CLOSED
@@ -669,7 +674,7 @@ class RemoteController(
                                             status = Status.LIVE,
                                             hasToken = savedToken,
                                             problem = "",
-                                            timing = (System.nanoTime() - since) / 1_000_000,
+                                            timing = (clock() - since) / 1_000_000,
                                         )
                                     log("Pairing · channel approved")
                                     if (sendScreenOn) {
@@ -686,7 +691,7 @@ class RemoteController(
                                         if (!channel.trySend(Command.Button(Key.POWERON)).isSuccess)
                                             notice("Screen on could not be queued.")
                                     }
-                                    since = System.nanoTime()
+                                    since = clock()
                                 }
                                 is Signal.Received ->
                                     when (val event = signal.event) {
@@ -743,7 +748,7 @@ class RemoteController(
                                     )
                                     when (signal.label) {
                                         Key.POWER.label -> {
-                                            powerAt = System.nanoTime()
+                                            powerAt = clock()
                                             s =
                                                 s.copy(
                                                     recentPowerOff = true,
@@ -806,7 +811,7 @@ class RemoteController(
                             audio = null,
                         )
                     log("Connection ended · ${failure.name}")
-                    if (powerAt != 0L && System.nanoTime() - powerAt in 0L..15_000_000_000L) {
+                    if (powerAt != 0L && clock() - powerAt in 0L..15_000_000_000L) {
                         s =
                             s.copy(
                                 status = Status.STANDBY,
@@ -816,7 +821,7 @@ class RemoteController(
                     }
                     if (approved) {
                         tv = s.tv ?: tv
-                        if (System.nanoTime() - since > 30_000_000_000L) {
+                        if (clock() - since > 30_000_000_000L) {
                             attempts = 0
                             searched = false
                         }
@@ -857,7 +862,7 @@ class RemoteController(
                             log("Discovery · saved identity matched")
                         }
                     }
-                    since = System.nanoTime()
+                    since = clock()
                 }
             }
     }
@@ -890,7 +895,7 @@ class RemoteController(
 
     fun send(cmd: Command) {
         val power = cmd is Command.Button && cmd.key == Key.POWER
-        val now = System.nanoTime()
+        val now = clock()
         if (power && s.wakeGuard) {
             notice("Wait for startup before using Power.")
             return
