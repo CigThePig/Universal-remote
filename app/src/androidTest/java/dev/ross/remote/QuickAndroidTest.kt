@@ -21,7 +21,7 @@ class QuickAndroidTest {
     private val sent = CopyOnWriteArrayList<Command>()
     private val tv = Tv("192.168.1.45","demo","Room fixture",pin="test-pin")
     private val memory = object : Store {
-        override var profiles = Profiles(listOf(tv),Preferences(locked=true,notification=true))
+        override var profiles = Profiles(listOf(tv),Preferences(locked=true,notification=true,lifetime=Lifetime.Manual))
         override suspend fun token(tv: Tv) = "fixture-token"
         override suspend fun saveToken(tv: Tv, token: String?) {}
     }
@@ -55,6 +55,15 @@ class QuickAndroidTest {
         assertTrue(message,test())
     }
 
+    private fun tapLabel(text: String): Boolean {
+        val node = inst.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)
+            ?.firstOrNull { it.isVisibleToUser && it.text?.toString() == text } ?: return false
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
+        return true
+    }
+
     @Test fun secureShortcuts() {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("secureEmulator")=="yes")
         val km=app.getSystemService(KeyguardManager::class.java)!!
@@ -67,6 +76,10 @@ class QuickAndroidTest {
         until("Notification was not published") { manager.activeNotifications.isNotEmpty() }
         val card = manager.activeNotifications.first().notification
         assertEquals(3,card.actions.size)
+        assertEquals(0L,card.timeoutAfter)
+        assertFalse(card.actions.any { it.isAuthenticationRequired })
+        assertFalse(QuickAccess.keys.contains(Key.POWER))
+        assertFalse(memory.profiles.prefs.lockedPower)
         assertFalse(card.extras.toString().contains(tv.name))
         shell("cmd statusbar expand-notifications")
         shot("14-notification")
@@ -89,10 +102,10 @@ class QuickAndroidTest {
         widget.recycle()
         until("widget volume") { sent.contains(Command.Button(Key.VOLUP)) }
         // Put the real tile on the first page of the disposable emulator's system panel.
-        shell("settings put secure sysui_qs_tiles 'custom(dev.ross.remote/.RemoteTile),internet,bt,flashlight'")
+        shell("cmd statusbar add-tile dev.ross.remote/.RemoteTile")
         shell("cmd statusbar expand-settings")
         shot("14-settings-tile")
-        val monitor = inst.addMonitor(CompactActivity::class.java.name, null, false)
+        val monitor = inst.addMonitor(LockedRemoteActivity::class.java.name, null, false)
         shell("cmd statusbar click-tile dev.ross.remote/.RemoteTile")
         val viaTile = inst.waitForMonitorWithTimeout(monitor, 4500)
         inst.removeMonitor(monitor)
@@ -100,34 +113,86 @@ class QuickAndroidTest {
         File(app.getExternalFilesDir(null),"screens/tile.txt").writeText(
             if (viaTile != null) "Compact remote opened by system tile" else "Tile launch unverified"
         )
-        val compact = viaTile ?: inst.startActivitySync(QuickAccess.compact(app,"notification"))
-        until("compact remote not ready") { remote.state.value.live && compact.hasWindowFocus() }
-        shot("15-compact")
+        viaTile?.let { inst.runOnMainSync { it.finish() } }
+        shell("input keyevent 3")
+        until("background connection") { !remote.state.value.live }
         shell("input keyevent 223")
         until("secure keyguard did not lock") { km.isDeviceLocked }
         shell("input keyevent 224")
-        until("compact not above keyguard") { compact.hasWindowFocus() && remote.state.value.live }
-        shot("16-locked")
+        shell("cmd statusbar expand-notifications")
+        shot("15-locked-shade")
+        assertTrue(km.isDeviceLocked)
+        val evidence = File(app.getExternalFilesDir(null),"screens/interactions.txt")
+        val clicked = tapLabel("OK")
+        Thread.sleep(700)
+        evidence.writeText("System UI OK tapped=$clicked, dispatched=${sent.contains(Command.Button(Key.ENTER))}\n")
+        if (!sent.contains(Command.Button(Key.ENTER))) {
+            inst.runOnMainSync {
+                val pad = checkNotNull(card.bigContentView).apply(full, FrameLayout(full))
+                pad.findViewById<View>(R.id.pad_ok).performClick()
+            }
+        }
+        until("notification pad") { sent.contains(Command.Button(Key.ENTER)) }
         assertTrue(km.isDeviceLocked)
         card.actions[1].actionIntent.send()
         until("locked mute") { sent.contains(Command.Button(Key.MUTE)) }
+        until("temporary connection released") { !remote.state.value.live }
+        inst.runOnMainSync {
+            val view=RemoteWidget.views(app,true).apply(full,FrameLayout(full))
+            fun exact(dp:Int) = View.MeasureSpec.makeMeasureSpec((dp*density).toInt(),View.MeasureSpec.EXACTLY)
+            view.measure(exact(316),exact(216))
+            view.layout(0,0,view.measuredWidth,view.measuredHeight)
+            widget = Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(widget))
+            view.findViewById<View>(R.id.pad_north).performClick()
+            view.findViewById<View>(R.id.pad_back).performClick()
+        }
+        File(app.getExternalFilesDir(null),"screens/navigation.png").outputStream().use {
+            widget.compress(Bitmap.CompressFormat.PNG,100,it)
+        }
+        widget.recycle()
+        until("widget pad") { sent.contains(Command.Button(Key.UP)) && sent.contains(Command.Button(Key.RETURN)) }
+        until("widget still held") { !remote.state.value.live }
+        assertTrue(km.isDeviceLocked)
+        val lockedMonitor = inst.addMonitor(LockedRemoteActivity::class.java.name, null, false)
+        val tapped = tapLabel("Universal Remote") || tapLabel("TV remote")
+        val fromShade = inst.waitForMonitorWithTimeout(lockedMonitor, 4000)
+        inst.removeMonitor(lockedMonitor)
+        evidence.appendText("Notification tapped=$tapped, opened=${fromShade != null}\n")
+        shell("cmd statusbar collapse")
+        assertTrue(km.isDeviceLocked)
+        val compact = fromShade ?: inst.startActivitySync(QuickAccess.compact(app,"notification"))
+        until("cold activity not above keyguard") { compact.hasWindowFocus() && remote.state.value.live }
+        shot("16-locked")
+        assertTrue(km.isDeviceLocked)
         inst.runOnMainSync { compact.finish() }
         Thread.sleep(1300)
         assertTrue(km.isDeviceLocked)
         until("socket still held") { !remote.state.value.live }
+        shot("17-closed")
         card.actions[0].actionIntent.send()
         until("cold shortcut") { sent.contains(Command.Button(Key.VOLDOWN)) }
         until("receiver did not release") { !remote.state.value.live }
-        inst.runOnMainSync { remote.options(memory.profiles.prefs.copy(locked=false)) }
-        val count=sent.size
+        card.deleteIntent.send()
+        Thread.sleep(400)
+        val count = sent.size
         card.actions[1].actionIntent.send()
+        Thread.sleep(1100)
+        assertEquals(count, sent.size)
+        inst.runOnMainSync {
+            remote.options(memory.profiles.prefs.copy(locked=false))
+            QuickAccess.command(app,Key.HOME).send()
+        }
         Thread.sleep(1200)
         assertEquals(count,sent.size)
         assertTrue(km.isDeviceLocked)
+        assertTrue(sent.none { it == Command.Button(Key.POWER) })
         inst.runOnMainSync {
             remote.options(memory.profiles.prefs.copy(notification=false))
+            QuickAccess.remove(app)
             full.finish()
         }
+        manager.cancelAll()
         until("notification not removed") { manager.activeNotifications.isEmpty() }
         scope.cancel()
     }

@@ -7,4 +7,18 @@
     <string name="widget_minus">−</string>
     <string name="widget_silence">Mute</string>
     <string name="widget_plus">+</string>
+    <string name="navigation_widget">TV navigation</string>
+    <string name="pad_back">Back</string>
+    <string name="pad_north">↑</string>
+    <string name="pad_north_name">Up</string>
+    <string name="pad_home">Home</string>
+    <string name="pad_west">←</string>
+    <string name="pad_west_name">Left</string>
+    <string name="pad_ok">OK</string>
+    <string name="pad_east">→</string>
+    <string name="pad_east_name">Right</string>
+    <string name="pad_play">Play</string>
+    <string name="pad_south">↓</string>
+    <string name="pad_south_name">Down</string>
+    <string name="pad_pause">Pause</string>
 </resources>

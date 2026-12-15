@@ -14,9 +14,17 @@ import kotlinx.coroutines.*
 internal object QuickAccess {
     private const val CHANNEL = "tv_shortcuts"
     private const val ID = 31
-    private const val WINDOW = 2 * 60 * 60 * 1000L
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    val keys = listOf(Key.VOLDOWN, Key.MUTE, Key.VOLUP)
+    private val volume = listOf(Key.VOLDOWN, Key.MUTE, Key.VOLUP)
+    private val pad = mapOf(
+        R.id.pad_north to Key.UP, R.id.pad_west to Key.LEFT, R.id.pad_east to Key.RIGHT,
+        R.id.pad_south to Key.DOWN, R.id.pad_ok to Key.ENTER, R.id.pad_back to Key.RETURN,
+        R.id.pad_home to Key.HOME, R.id.pad_play to Key.PLAY, R.id.pad_pause to Key.PAUSE
+    )
+    val keys = volume + pad.values
+    fun bindPad(c: Context, views: RemoteViews, ticket: String? = null) {
+        pad.forEach { (id,key) -> views.setOnClickPendingIntent(id, command(c,key,ticket)) }
+    }
 
     private fun prefs(c: Context) = c.getSharedPreferences("access", Context.MODE_PRIVATE)
 
@@ -24,10 +32,12 @@ internal object QuickAccess {
         val data = prefs(c)
         return ticket != null && ticket == data.getString("ticket", null) &&
             data.getString("tv", null) == id &&
-            SystemClock.elapsedRealtime() - data.getLong("start", -WINDOW) in 0 until WINDOW
+            enabled(c) && data.contains("start") &&
+            c.session.remote.state.value.prefs.lifetime.valid(SystemClock.elapsedRealtime() - data.getLong("start", 0L))
     }
 
-    fun compact(c: Context, source: String) = Intent(c, CompactActivity::class.java)
+    fun compact(c: Context, source: String) = Intent(c, if (c.session.remote.state.value.prefs.locked)
+        LockedRemoteActivity::class.java else CompactActivity::class.java)
         .setAction(source).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     fun open(c: Context, source: String) =
@@ -57,25 +67,42 @@ internal object QuickAccess {
                 setShowBadge(false)
             })
         if (!enabled(c)) return false
+        val settings = c.session.remote.state.value.prefs
+        val life = settings.lifetime
         val ticket = UUID.randomUUID().toString()
         prefs(c).edit {
             putString("ticket", ticket)
             putString("tv", tv)
             putLong("start", SystemClock.elapsedRealtime())
         }
+        val dismiss = PendingIntent.getBroadcast(c, 200,
+            Intent(c,QuickReceiver::class.java).setAction("dismiss").putExtra("ticket", ticket),
+            PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b = Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_quick)
-            .setContentTitle("TV remote").setContentText("Tap for controls  ·  Available for 2 hours")
+            .setContentTitle("TV remote").setContentText(
+                if (settings.navigation) "Expand for arrows and volume" else "Expand for volume and mute"
+            )
             .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true)
-            .setShowWhen(false).setTimeoutAfter(WINDOW).setContentIntent(open(c, "notification"))
-            .setCategory(Notification.CATEGORY_SERVICE).setColor(0xff006852.toInt())
-        keys.zip(listOf("Vol −", "Mute", "Vol +")).forEach { (key, label) ->
+            .setDeleteIntent(dismiss).setShowWhen(false).setTimeoutAfter(life.duration).setContentIntent(open(c, "notification"))
+            .setCategory(Notification.CATEGORY_STATUS).setColor(0xff006852.toInt())
+        if (settings.navigation) {
+            val controls = RemoteViews(c.packageName, R.layout.navigation_pad)
+            bindPad(c, controls, ticket)
+            b.setStyle(Notification.DecoratedCustomViewStyle()).setCustomBigContentView(controls)
+        }
+        volume.zip(listOf("Vol −", "Mute", "Vol +")).forEach { (key, label) ->
             b.addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_quick),
                 label, command(c, key, ticket)).apply {
-                    if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(!c.session.remote.state.value.prefs.locked)
+                    if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(!settings.locked)
                 }.build())
         }
         return try { manager.notify(ID,b.build()); true }
         catch (_: SecurityException) { remove(c); false }
+    }
+
+    fun dismissed(c: Context, ticket: String?) {
+        if (ticket != null && ticket == prefs(c).getString("ticket", null))
+            prefs(c).edit { clear() }
     }
 
     fun remove(c: Context) {
@@ -88,6 +115,10 @@ internal object QuickAccess {
 
 class QuickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == "dismiss") {
+            QuickAccess.dismissed(context, intent.getStringExtra("ticket"))
+            return
+        }
         val key = QuickAccess.keys.find { it.name == intent.getStringExtra("key") } ?: return
         val widget = intent.action == "widget"
         if (!widget && intent.action != "notification") return
@@ -129,17 +160,29 @@ class RemoteTile : TileService() {
     }
 }
 
-class RemoteWidget : AppWidgetProvider() {
+class NavigationWidget : RemoteWidget()
+
+open class RemoteWidget : AppWidgetProvider() {
     companion object {
-        fun views(c: Context) = RemoteViews(c.packageName, R.layout.quick_widget).apply {
+        fun views(c: Context, navigation: Boolean = false) = RemoteViews(c.packageName,
+            if (navigation) R.layout.navigation_widget else R.layout.quick_widget).apply {
+            if (navigation) QuickAccess.bindPad(c, this)
             setOnClickPendingIntent(R.id.open, QuickAccess.open(c,"widget"))
             listOf(R.id.down, R.id.mute, R.id.up).zip(QuickAccess.keys).forEach { (id,key) ->
                 setOnClickPendingIntent(id, QuickAccess.command(c,key))
             }
         }
+
+        fun refresh(c: Context) {
+            val manager = AppWidgetManager.getInstance(c) ?: return
+            for (provider in listOf(RemoteWidget::class.java, NavigationWidget::class.java)) {
+                val ids = manager.getAppWidgetIds(ComponentName(c, provider))
+                if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(c, provider == NavigationWidget::class.java))
+            }
+        }
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        manager.updateAppWidget(ids, views(context))
+        manager.updateAppWidget(ids, views(context, this is NavigationWidget))
     }
 }

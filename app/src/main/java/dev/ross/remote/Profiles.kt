@@ -9,6 +9,14 @@ enum class Appearance {
     Light,
 }
 
+enum class Lifetime(val label: String, val duration: Long) {
+    Short("30 min", 1_800_000L),
+    Evening("2 hours", 7_200_000L),
+    Manual("Until dismissed", 0L);
+
+    fun valid(age: Long) = age >= 0 && (duration == 0L || age < duration)
+}
+
 data class Preferences(
     val appearance: Appearance = Appearance.System,
     val haptics: Boolean = true,
@@ -19,6 +27,8 @@ data class Preferences(
     val locked: Boolean = false,
     val lockedPower: Boolean = false,
     val notification: Boolean = false,
+    val lifetime: Lifetime = Lifetime.Evening,
+    val navigation: Boolean = true,
 )
 
 data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Preferences()) {
@@ -30,6 +40,8 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
             .put("locked", prefs.locked)
             .put("lockedPower", prefs.lockedPower)
             .put("notification", prefs.notification)
+            .put("lifetime", prefs.lifetime.name)
+            .put("navigation", prefs.navigation)
             .put("haptics", prefs.haptics)
             .put("volume", prefs.volumeKeys)
             .put("touch", prefs.touch)
@@ -92,6 +104,8 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                             data.optBoolean("locked"),
                             data.optBoolean("lockedPower"),
                             data.optBoolean("notification"),
+                            Lifetime.entries.find { it.name == data.optString("lifetime") } ?: Lifetime.Evening,
+                            data.optBoolean("navigation", true),
                         )
                     val tvs = data.getJSONArray("devices")
                     Profiles(

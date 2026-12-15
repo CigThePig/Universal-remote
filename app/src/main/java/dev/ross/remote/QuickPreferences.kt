@@ -29,12 +29,12 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
         }
         return
     }
-    Eyebrow("On this phone")
+    Eyebrow("Lock screen")
     Option("Allow while locked", p.locked) {
         remote.options(p.copy(locked=it, lockedPower=false))
     }
-    Copy("Use the notification or tile to open the remote. Anyone holding your locked phone can use the TV buttons you allow.")
-    if (p.locked) Option("Include power", p.lockedPower) { remote.options(p.copy(lockedPower=it)) }
+    Copy("Anyone holding your locked phone can use these TV controls. Your phone stays locked.")
+    if (p.locked) Option("Power in compact remote", p.lockedPower) { remote.options(p.copy(lockedPower=it)) }
     HorizontalDivider()
     Option("Remote notification", p.notification) { on ->
         if (on && Build.VERSION.SDK_INT >= 33 &&
@@ -45,8 +45,16 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
             remote.options(p.copy(notification=on && !blocked))
         }
     }
-    Copy("After connecting, keep volume and mute handy for two hours. Tap the notification for the compact remote. Requires secure pairing.")
-    if (blocked) TextButton(onClick={
+    Copy("Connect once, then expand TV remote on your lock screen. Use the buttons directly if tapping the card asks you to unlock.")
+    if (p.notification) {
+        Option("Arrows and playback", p.navigation) { remote.options(p.copy(navigation = it)) }
+        Eyebrow("Keep notification")
+        Choices(Lifetime.entries.map { it.label }, p.lifetime.label) { label ->
+            remote.options(p.copy(lifetime = Lifetime.entries.first { it.label == label }))
+        }
+        Copy("Swipe to dismiss. Reopen the full remote and connect to show it again. Android may clear it after a restart.")
+    }
+    if (blocked || p.notification) TextButton(onClick={
         c.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName))
     }) { Text("Phone notification settings") }
     Primary("Open compact remote") { c.startActivity(QuickAccess.compact(c,"preview")) }
@@ -64,5 +72,7 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
         }) { Text("Add Quick Settings tile") }
         if(hint.isNotEmpty()) Copy(hint)
     } else Copy("Edit Quick Settings to add TV remote.")
-    Copy("For a home screen widget, hold an empty space, choose Widgets and look for TV remote. Shortcuts use the last paired TV. Android may ask you to unlock first.")
+    Eyebrow("Widgets")
+    Copy("Choose TV remote for volume or TV navigation for a larger pad. Hold an empty home screen area and choose Widgets.")
+    Copy("If your lock screen has a widget picker, look for the same controls there. Some phones only offer selected widgets. Use the notification if yours is missing.")
 }

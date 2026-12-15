@@ -1,4 +1,4 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="220dp" android:minHeight="56dp"
-    android:resizeMode="horizontal" android:updatePeriodMillis="0" android:widgetCategory="home_screen"
+    android:initialKeyguardLayout="@layout/quick_widget" android:minWidth="220dp" android:minHeight="56dp"
+    android:resizeMode="horizontal" android:updatePeriodMillis="0" android:widgetCategory="home_screen|keyguard"
     android:initialLayout="@layout/quick_widget"/>

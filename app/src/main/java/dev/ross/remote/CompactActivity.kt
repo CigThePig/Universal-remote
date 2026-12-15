@@ -19,7 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-class CompactActivity : ComponentActivity() {
+class LockedRemoteActivity : CompactActivity()
+
+open class CompactActivity : ComponentActivity() {
     private var attached = false
 
     @Suppress("DEPRECATION")
@@ -32,13 +34,19 @@ class CompactActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        configure(session.remote.state.value.prefs.locked)
+        val optedIn = session.remote.state.value.prefs.locked
+        if (this is LockedRemoteActivity && !optedIn) {
+            configure(false)
+            finish()
+            return
+        }
+        configure(this is LockedRemoteActivity && optedIn)
         setContent {
             val remote = session.remote
             val s by remote.state.collectAsStateWithLifecycle()
             LaunchedEffect(s.prefs.locked) {
-                configure(s.prefs.locked)
-                if (!s.prefs.locked && lockedNow) finish()
+                configure(this@CompactActivity is LockedRemoteActivity && s.prefs.locked)
+                if (this@CompactActivity is LockedRemoteActivity && !s.prefs.locked) finish()
             }
             MaterialTheme(colorScheme = midnight) {
                 CompositionLocalProvider(LocalHaptics provides s.prefs.haptics) {
@@ -56,7 +64,7 @@ class CompactActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val s = session.remote.state.value
-        if ((!s.prefs.locked && lockedNow) || !s.saved || s.tv?.quickEligible() != true || s.setup || !localAllowed()) {
+        if (isFinishing || (this is LockedRemoteActivity && !s.prefs.locked) || (!s.prefs.locked && lockedNow) || !s.saved || s.tv?.quickEligible() != true || s.setup || !localAllowed()) {
             finish()
             return
         }

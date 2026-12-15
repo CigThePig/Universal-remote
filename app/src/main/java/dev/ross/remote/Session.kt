@@ -55,7 +55,7 @@ internal class Session(private val app: Application, injected: RemoteController?
     private var release: Job? = null
     private var registered = false
     private var shown = false
-    private var lockedMode = false
+    private var lastOptions: Preferences? = null
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { scope.launch { refresh() } }
         override fun onLost(network: Network) { scope.launch { refresh() } }
@@ -70,9 +70,13 @@ internal class Session(private val app: Application, injected: RemoteController?
                 Triple(if (s.saved && !s.setup && s.tv?.quickEligible() == true) s.tv.id else null,
                     s.prefs, s.live && s.hasToken)
             }.distinctUntilChanged().collect { (id, prefs, connected) ->
-                if (lockedMode != prefs.locked) {
-                    lockedMode = prefs.locked
-                    if (surfaces.any { it is MainActivity }) shown = false
+                val previous = lastOptions
+                lastOptions = prefs
+                if (previous != null && previous.locked != prefs.locked) RemoteWidget.refresh(app)
+                if (previous != null && (previous.locked != prefs.locked ||
+                        previous.lifetime != prefs.lifetime || previous.navigation != prefs.navigation)) {
+                    QuickAccess.remove(app)
+                    shown = false
                 }
                 if (id == null || !prefs.notification || !app.localAllowed()) {
                     QuickAccess.remove(app)
@@ -132,6 +136,8 @@ internal class Session(private val app: Application, injected: RemoteController?
         }
     }
 
+    private var pendingTaps = 0
+
     suspend fun quick(key: Key, ticket: String?, widget: Boolean) {
         val before = remote.state.value
         val tv = before.tv ?: return
@@ -141,7 +147,8 @@ internal class Session(private val app: Application, injected: RemoteController?
                 app.localAllowed() && (!app.lockedNow || s.prefs.locked) &&
                 (widget || (s.prefs.notification && QuickAccess.valid(app, tv.id, ticket)))
         }
-        if (!permitted() || key !in QuickAccess.keys) return
+        if (!permitted() || key !in QuickAccess.keys || pendingTaps >= 6) return
+        pendingTaps++
         val owner = Any()
         try {
             acquire(owner)
@@ -158,6 +165,6 @@ internal class Session(private val app: Application, injected: RemoteController?
             remote.systemEvent(if (widget) "Widget" else "Notification")
             remote.send(Command.Button(key))
             delay(350)
-        } finally { release(owner) }
+        } finally { pendingTaps--; release(owner) }
     }
 }

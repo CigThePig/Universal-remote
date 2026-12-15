@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 adb shell getprop ro.build.version.sdk
-adb install -r package/UniversalRemote-0.1.0-rc3.apk
+adb install -r package/UniversalRemote-0.1.0-rc4.apk
 adb shell am start -W -n dev.ross.remote/.MainActivity | tee screens-startup.txt
 sleep 2
 adb shell dumpsys meminfo dev.ross.remote | grep 'TOTAL PSS' || true
@@ -43,8 +43,10 @@ done
 if [[ "${GITHUB_ACTIONS:-}" == true && "$(adb shell getprop ro.product.model | tr -d '\r')" != "" && "$(adb get-serialno)" == emulator-* ]]; then
   adb shell pm grant dev.ross.remote android.permission.POST_NOTIFICATIONS
   adb shell locksettings set-pin 4286
+  adb shell settings put secure lock_screen_show_notifications 1
+  adb shell settings put secure lock_screen_allow_private_notifications 1
   adb shell settings put secure lock_screen_lock_after_timeout 0
-  adb shell screenrecord --time-limit 65 --bit-rate 2200000 /sdcard/quick.mp4 &
+  adb shell screenrecord --time-limit 115 --bit-rate 2200000 /sdcard/quick.mp4 &
   quick=$!
   adb shell am instrument -w -e secureEmulator yes -e class dev.ross.remote.QuickAndroidTest dev.ross.remote.test/androidx.test.runner.AndroidJUnitRunner | tee screens/secure.txt
   adb shell "pkill -INT -x screenrecord" || true

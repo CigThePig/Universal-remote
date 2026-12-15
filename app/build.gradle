@@ -11,8 +11,8 @@ android {
         applicationId = 'dev.ross.remote'
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = '0.1.0-rc3'
+        versionCode = 4
+        versionName = '0.1.0-rc4'
         def rev = System.getenv('GITHUB_SHA') ?: 'local'
         buildConfigField 'String', 'REVISION', '"' + rev.take(12) + '"'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
