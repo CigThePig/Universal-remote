@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Messages from the connection controller -->
+    <string name="ctl_help">Check your Wi-Fi and TV connection. See Help in Settings.</string>
+    <string name="ctl_mac_detected">Using detected wake address</string>
+    <string name="ctl_mac_manual">Manual wake address saved</string>
+    <string name="ctl_observations_cleared">Observations cleared. Your pairing and test results are unchanged.</string>
+    <string name="ctl_service_unavailable">Local service unavailable. Use the remote buttons.</string>
+    <string name="ctl_no_details">No matching device details returned.</string>
+    <string name="ctl_details_refreshed">TV details refreshed.</string>
+    <string name="ctl_connect_first_tv">Connect to your TV first.</string>
+    <string name="ctl_launch_wait">Wait a moment before another launch.</string>
+    <string name="ctl_opening">Opening on your TV…</string>
+    <string name="ctl_check_app">Check your TV for the app.</string>
+    <string name="ctl_app_open">The TV reports the app is open.</string>
+    <string name="ctl_app_running">The app is running. Check the TV screen.</string>
+    <string name="ctl_app_failed">Couldn’t open it this way. Tap Manage to change how it opens.</string>
+    <string name="ctl_app_unsure">Check your TV. If nothing changed, tap Manage.</string>
+    <string name="ctl_local_required">Local access is required.</string>
+    <string name="ctl_home_wifi">Connect to your home Wi-Fi.</string>
+    <string name="ctl_allow_local">Allow local network access.</string>
+    <string name="ctl_private_ip">Enter a private IPv4 address, like 192.168.1.40.</string>
+    <string name="ctl_no_details_direct">No TV details returned. Tap the address to try a direct connection.</string>
+    <string name="ctl_search_failed">Search failed. Check Wi-Fi and try the TV address.</string>
+    <string name="ctl_no_tvs">No TVs found. Turn the TV on or enter its IP address.</string>
+    <string name="ctl_wake_failed">Could not send wake packets. Check Wi-Fi, VPN and the TV address.</string>
+    <string name="ctl_token_not_saved">Could not save pairing. Approval may be needed again.</string>
+    <string name="ctl_restored_waiting">Connection restored. Waiting to request screen on.</string>
+    <string name="ctl_screen_on_not_queued">Screen on could not be queued.</string>
+    <string name="ctl_visibility_unconfirmed">App visibility unconfirmed.</string>
+    <string name="ctl_tv_error">The TV reported an error. This feature may be unsupported.</string>
+    <string name="ctl_asleep">The TV disconnected after Power. It may be asleep.</string>
+    <string name="ctl_power_requested">Power requested. Check the TV.</string>
+    <string name="ctl_turning_on">Turning on… Check the TV.</string>
+    <string name="ctl_screen_on_requested">Screen on requested. Check the display.</string>
+    <string name="ctl_request_sent">Request sent. Check your TV.</string>
+    <string name="ctl_check_field">Check the selected TV field.</string>
+    <string name="ctl_fail_auth">Check the TV’s device list, then pair again and choose Allow.</string>
+    <string name="ctl_fail_pin">TV identity could not be verified. Check the TV before forgetting it and pairing again.</string>
+    <string name="ctl_fail_unsupported">The TV did not offer this remote protocol.</string>
+    <string name="ctl_fail_offline">Check the TV is on and both devices are on the same home network.</string>
+    <string name="ctl_wait_startup">Wait for startup before using Power.</string>
+    <string name="ctl_connect_first">Connect to the TV first.</string>
+    <string name="ctl_queue_full">Queue full. Launch not sent.</string>
+    <string name="ctl_busy">Busy. Try again.</string>
+    <string name="ctl_http">HTTP %1$d</string>
+    <string name="ctl_sent_no_reply">Sent, no reply</string>
+    <string name="ctl_no_reply">No reply</string>
+    <string name="ctl_app_result">%1$s · %2$s</string>
+    <string name="ctl_tv_replied">TV replied. %1$s</string>
+    <string name="ctl_tv_replied_code">TV replied %1$d. %2$s</string>
+</resources>

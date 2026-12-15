@@ -1,0 +1,5 @@
+<network-security-config>
+    <!-- Local Samsung services on 8001, 8080 and 9197. Each client checks private IPv4,
+         disables redirects and proxies, and never uses a token on these ports. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
