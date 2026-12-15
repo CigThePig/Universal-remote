@@ -1,5 +1,7 @@
 package dev.ross.remote
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.*
@@ -38,24 +40,11 @@ fun Sheet(
     fun hit(key: Key) = remote.send(Command.Button(key))
     var selected by
         rememberSaveable(panel, tv?.id, stateSaver = AppLinkSaver) { mutableStateOf<AppLink?>(null) }
-    val title =
-        when (panel) {
-            Panel.MORE -> "More controls"
-            Panel.QUICK -> "Quick access"
-            Panel.HELP -> "Connection help"
-            Panel.ADVANCED -> "Advanced"
-            Panel.PREFERENCES -> "Remote & display"
-            Panel.CHECKS -> "Compatibility test"
-            Panel.LEGACY -> "Unencrypted connection"
-            Panel.TEXT -> "Type on TV"
-            Panel.REPAIR -> "Pair again?"
-            Panel.FORGET -> "Forget this TV?"
-            else -> panel.name.lowercase().replaceFirstChar(Char::uppercase)
-        }
+    val title = stringResource(panel.title)
     Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().padding(horizontal = 22.dp).imePadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Title(title) }
-            Action("Close", icon = Glyph.CLOSE, background = Color.Transparent, click = close)
+            Action(stringResource(R.string.ui_close), icon = Glyph.CLOSE, background = Color.Transparent, click = close)
         }
         key(panel, selected) {
             Column(
@@ -73,27 +62,27 @@ fun Sheet(
                     Panel.POWER -> PowerPanel(s, remote, close) { show(Panel.SETTINGS) }
                     Panel.REPAIR -> {
                         Copy(
-                            "You’ll need to approve Universal Remote again on the TV. Keep the original remote nearby. Your favorites and certificate check are preserved."
+                            stringResource(R.string.sheet_repair_body)
                         )
-                        Primary("Request approval", s.saved && s.status != Status.CHANGED) {
+                        Primary(stringResource(R.string.sheet_request_approval), s.saved && s.status != Status.CHANGED) {
                             remote.retry(reset = true)
                             close()
                         }
                     }
                     Panel.FORGET -> {
                         Copy(
-                            "This removes ${tv?.name}, its pairing and the saved test results from this phone."
+                            stringResource(R.string.sheet_forget_body, tv?.name.orEmpty())
                         )
-                        Primary("Forget TV") {
+                        Primary(stringResource(R.string.sheet_forget_tv)) {
                             remote.forget()
                             close()
                         }
                     }
                     Panel.LEGACY -> {
                         Copy(
-                            "Port 8001 has no encryption or identity check. Anyone on the network may see button presses and text. Use only on trusted Wi-Fi. A saved token is never sent."
+                            stringResource(R.string.sheet_legacy_body)
                         )
-                        Primary("Use port 8001") {
+                        Primary(stringResource(R.string.sheet_use_8001)) {
                             remote.retry(legacy = true)
                             close()
                         }
@@ -135,7 +124,7 @@ fun Sheet(
                             ::hit,
                         )
                         Copy(
-                            "Previous and Next use the channel keys. Playback support depends on the TV app."
+                            stringResource(R.string.sheet_media_body)
                         )
                     }
                     Panel.MORE -> {
@@ -145,14 +134,14 @@ fun Sheet(
                             ::hit,
                         )
                         Buttons(listOf(Key.RED, Key.GREEN, Key.YELLOW, Key.BLUE), 4, ::hit)
-                        Eyebrow("Direct input")
+                        Eyebrow(stringResource(R.string.sheet_direct_input))
                         Buttons(
                             listOf(Key.HDMI, Key.HDMI1, Key.HDMI2, Key.HDMI3, Key.HDMI4, Key.TV),
                             3,
                             ::hit,
                         )
                         Copy(
-                            "Some TVs ignore direct inputs. Use Source to select an input on screen."
+                            stringResource(R.string.sheet_direct_input_body)
                         )
                     }
                     Panel.APPS -> {
@@ -167,56 +156,59 @@ fun Sheet(
                     Panel.TEXT -> TextPanel(s, remote)
                     Panel.SETTINGS -> {
                         if (tv != null && s.saved) {
-                            Eyebrow("Television")
-                            Item(tv.name, "Switch or add TV", Glyph.TV) { remote.devices(); close() }
+                            Eyebrow(stringResource(R.string.sheet_television))
+                            Item(tv.name, stringResource(R.string.sheet_switch_or_add), Glyph.TV) { remote.devices(); close() }
                         }
-                        Eyebrow("Personalize")
-                        Item("Quick access", "Lock screen, shortcuts and widget", Glyph.PAD) { show(Panel.QUICK) }
-                        Item("Remote & display", "Theme, gestures and phone buttons", Glyph.SETTINGS) { show(Panel.PREFERENCES) }
-                        Eyebrow("Support")
-                        Item("Connection help", "Pairing and turning on your TV", Glyph.HOME) { show(Panel.HELP) }
-                        Item("Advanced", "Compatibility and diagnostics", Glyph.MORE) { show(Panel.ADVANCED) }
+                        Eyebrow(stringResource(R.string.sheet_personalize))
+                        Item(stringResource(R.string.sheet_quick_access), stringResource(R.string.sheet_quick_access_detail), Glyph.PAD) { show(Panel.QUICK) }
+                        Item(stringResource(R.string.sheet_remote_display), stringResource(R.string.sheet_remote_display_detail), Glyph.SETTINGS) { show(Panel.PREFERENCES) }
+                        Eyebrow(stringResource(R.string.sheet_support))
+                        Item(stringResource(R.string.ui_connection_help), stringResource(R.string.sheet_pairing_and_turning_on), Glyph.HOME) { show(Panel.HELP) }
+                        Item(stringResource(R.string.sheet_advanced_item), stringResource(R.string.sheet_advanced_detail), Glyph.MORE) { show(Panel.ADVANCED) }
                     }
                     Panel.QUICK -> QuickPreferences(s, remote)
                     Panel.HELP -> {
-                        Eyebrow("TV won’t turn on?")
-                        Copy("Check Settings → General → Network → Expert Settings → Power On with Mobile on the TV. Use the same home Wi-Fi on both devices.")
-                        Eyebrow("Asked to approve again?")
-                        Copy("On some Samsung TVs, open Settings → General → External Device Manager → Device Connection Manager. Set Access Notification to First Time Only. Check Device List for blocked phones. Each phone needs approval.")
-                        Copy("If you lost the remote, try the TV controller or a supported USB keyboard. Menu names vary by model.")
-                        Item("Advanced", "Power options and pairing", Glyph.SETTINGS) { show(Panel.ADVANCED) }
+                        Eyebrow(stringResource(R.string.sheet_wont_turn_on))
+                        Copy(stringResource(R.string.sheet_wont_turn_on_body))
+                        Eyebrow(stringResource(R.string.sheet_approve_again))
+                        Copy(stringResource(R.string.sheet_approve_again_body))
+                        Copy(stringResource(R.string.sheet_lost_remote))
+                        Item(stringResource(R.string.sheet_advanced_item), stringResource(R.string.sheet_power_and_pairing), Glyph.SETTINGS) { show(Panel.ADVANCED) }
                     }
                     Panel.PREFERENCES -> {
-                        Eyebrow("Appearance")
-                        Choices(Appearance.entries.map { it.name }, p.appearance.name) {
-                            remote.options(p.copy(appearance = Appearance.valueOf(it)))
+                        Eyebrow(stringResource(R.string.sheet_appearance))
+                        val looks = Appearance.entries.map { stringResource(it.res) }
+                        Choices(looks, stringResource(p.appearance.res)) {
+                            remote.options(p.copy(appearance = Appearance.entries[looks.indexOf(it)]))
                         }
-                        Option("Button vibration", p.haptics) {
+                        Option(stringResource(R.string.sheet_vibration), p.haptics) {
                             remote.options(p.copy(haptics = it))
                         }
-                        Option("Use phone volume keys", p.volumeKeys) {
+                        Option(stringResource(R.string.sheet_volume_keys), p.volumeKeys) {
                             remote.options(p.copy(volumeKeys = it))
                         }
-                        Copy("Volume keys work only while the remote or compact remote is in front and connected. Locked use has its own switch in Quick access.")
-                        Eyebrow("Swipe sensitivity")
-                        Choices(Sensitivity.entries.map { it.name }, p.sensitivity.name) {
-                            remote.options(p.copy(sensitivity = Sensitivity.valueOf(it)))
+                        Copy(stringResource(R.string.sheet_volume_keys_body))
+                        Eyebrow(stringResource(R.string.sheet_sensitivity))
+                        val speeds = Sensitivity.entries.map { stringResource(it.res) }
+                        Choices(speeds, stringResource(p.sensitivity.res)) {
+                            remote.options(p.copy(sensitivity = Sensitivity.entries[speeds.indexOf(it)]))
                         }
-                        Copy("Swipes send arrow presses. Fast needs less movement per step.")
-                        Eyebrow("Quick button")
+                        Copy(stringResource(R.string.sheet_sensitivity_body))
+                        Eyebrow(stringResource(R.string.sheet_quick_button))
                         val options = listOf(Key.SOURCE, Key.GUIDE, Key.EXIT, Key.INFO)
-                        Choices(options.map { it.label }, p.shortcut.label) { name ->
-                            remote.options(p.copy(shortcut = options.first { it.label == name }))
+                        val keys = options.map { it.text() }
+                        Choices(keys, p.shortcut.text()) { name ->
+                            remote.options(p.copy(shortcut = options[keys.indexOf(name)]))
                         }
                     }
                     Panel.ADVANCED -> {
-                        Item("Diagnostics", "Connection details and private export") { show(Panel.DIAGNOSTICS) }
+                        Item(stringResource(R.string.sheet_diagnostics_item), stringResource(R.string.sheet_diagnostics_detail)) { show(Panel.DIAGNOSTICS) }
                         if (tv != null && s.saved) {
-                            Item("Power options", "Manual screen and wake controls", Glyph.POWER) { show(Panel.POWER) }
-                            Item("Compatibility test", "Record what worked on your TV") { show(Panel.CHECKS) }
+                            Item(stringResource(R.string.sheet_power_options), stringResource(R.string.sheet_power_options_detail), Glyph.POWER) { show(Panel.POWER) }
+                            Item(stringResource(R.string.sheet_compat_test), stringResource(R.string.sheet_compat_test_detail)) { show(Panel.CHECKS) }
                             WakeSettings(tv, remote)
-                            Item("Pair again", "Request a new approval", Glyph.TV) { show(Panel.REPAIR) }
-                            TextButton(onClick = { show(Panel.FORGET) }) { Text("Forget this TV", color = c.error) }
+                            Item(stringResource(R.string.ui_pair_again), stringResource(R.string.sheet_request_new_approval), Glyph.TV) { show(Panel.REPAIR) }
+                            TextButton(onClick = { show(Panel.FORGET) }) { Text(stringResource(R.string.sheet_forget_this_tv), color = c.error) }
                         }
                     }
                     Panel.DIAGNOSTICS -> {
@@ -226,72 +218,58 @@ fun Sheet(
                         val os = Build.VERSION.RELEASE
                         val details =
                             listOf(
-                                "Network" to s.network,
-                                "Connection" to s.status.title,
-                                "Television" to tv?.name,
-                                "Model" to tv?.model,
-                                "Firmware" to tv?.firmware,
-                                "Address" to tv?.ip,
-                                "Protocol" to s.protocol,
-                                "Pairing" to s.auth,
-                                "Token support" to tv?.tokenSupport?.toString(),
-                                "Connect time" to s.timing?.let { "$it ms" },
-                                "Wake MAC" to tv?.mac,
-                                "TV network" to tv?.networkType,
-                                "Last TV power field" to tv?.reported?.name,
-                                "Apps returned" to s.apps?.size?.toString(),
-                                "TV keyboard" to if (s.ime) "Active" else "Not reported",
-                                "Build" to "$version · $revision",
-                                "Android" to os,
+                                R.string.diag_network to s.network,
+                                R.string.diag_connection to stringResource(s.status.res),
+                                R.string.diag_television to tv?.name,
+                                R.string.diag_model to tv?.model,
+                                R.string.diag_firmware to tv?.firmware,
+                                R.string.diag_address to tv?.ip,
+                                R.string.diag_protocol to s.protocol,
+                                R.string.diag_pairing to stringResource(s.authRes),
+                                R.string.diag_token_support to tv?.tokenSupport?.toString(),
+                                R.string.diag_connect_time to s.timing?.let { stringResource(R.string.diag_ms, it) },
+                                R.string.diag_wake_mac to tv?.mac,
+                                R.string.diag_tv_network to tv?.networkType,
+                                R.string.diag_power_field to tv?.reported?.name,
+                                R.string.diag_apps_returned to s.apps?.size?.toString(),
+                                R.string.diag_tv_keyboard to
+                                    stringResource(if (s.ime) R.string.diag_active else R.string.diag_not_reported),
+                                R.string.diag_build to "$version · $revision",
+                                R.string.diag_android to os,
                             )
+                        val chooser = stringResource(R.string.diag_share_chooser)
+                        val unknown = stringResource(R.string.diag_unknown)
                         Copy(
-                            "Export excludes names, addresses, model, firmware, tokens, typed text and app titles."
+                            stringResource(R.string.sheet_export_body)
                         )
-                        Primary("Share safe report") {
+                        Primary(stringResource(R.string.sheet_share_report)) {
                             val intent =
                                 Intent(Intent.ACTION_SEND)
                                     .setType("text/plain")
                                     .putExtra(Intent.EXTRA_TEXT, s.report(version, os, revision))
-                            context.startActivity(Intent.createChooser(intent, "Share diagnostics"))
+                            context.startActivity(Intent.createChooser(intent, chooser))
                         }
                         details.forEach { (a, b) ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(Modifier.weight(.9f)) { Copy(a) }
+                                Box(Modifier.weight(.9f)) { Copy(stringResource(a)) }
                                 Text(
-                                    b?.takeIf(String::isNotBlank) ?: "Unknown",
+                                    b?.takeIf(String::isNotBlank) ?: unknown,
                                     Modifier.weight(1.1f),
                                     fontSize = 15.sp,
                                 )
                             }
                         }
                         if (s.saved) Details(s, remote)
-                        Eyebrow("Recent events")
+                        Eyebrow(stringResource(R.string.sheet_recent_events))
                         Copy(
-                            "Queued means accepted by the phone’s socket. Confirm the effect on your TV."
+                            stringResource(R.string.sheet_queued_body)
                         )
                         s.history.asReversed().forEach { Copy(it) }
                     }
                     Panel.CHECKS -> {
                         Copy(
-                            "Try each action on the remote, then record what you saw. This checklist sends no commands. Test power last."
+                            stringResource(R.string.sheet_checks_body)
                         )
-                        val steps =
-                            listOf(
-                                "Did the TV appear in search?",
-                                "Approve and connect.",
-                                "Try arrows and OK.",
-                                "Try volume and mute.",
-                                "Try Home, then Back.",
-                                "Try channel up and down with live TV.",
-                                "Play or pause a video.",
-                                "Open Smart Hub from Apps.",
-                                "Launch one TV app directly.",
-                                "Send a word to Samsung Internet.",
-                                "Try a streaming app search field.",
-                                "Leave the app and reopen it.",
-                                "Use Power when ready.",
-                                "Use Wake TV and wait for reconnection.",
-                            )
                         val results = tv?.results.orEmpty()
                         val done =
                             checks.count {
@@ -301,7 +279,12 @@ fun Sheet(
                             progress = { done / checks.size.toFloat() },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Eyebrow("$done of ${checks.size} checked")
+                        Eyebrow(pluralStringResource(R.plurals.checks_progress, checks.size, done, checks.size))
+                        // Stored results stay English. Choices match by position, not by text.
+                        val stored = listOf("Passed", "Failed", "Unsupported")
+                        val names =
+                            listOf(R.string.checks_pass, R.string.checks_fail, R.string.checks_na)
+                                .map { stringResource(it) }
                         checks.forEachIndexed { i, label ->
                             Column(
                                 Modifier.fillMaxWidth()
@@ -309,23 +292,13 @@ fun Sheet(
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("${i+1}. $label", fontWeight = FontWeight.SemiBold)
-                                Copy(steps[i])
-                                Choices(
-                                    listOf("Pass", "Fail", "N/A"),
-                                    when (results[label]) {
-                                        "Passed" -> "Pass"
-                                        "Failed" -> "Fail"
-                                        "Unsupported" -> "N/A"
-                                        else -> ""
-                                    },
-                                ) { name ->
-                                    val result =
-                                        when (name) {
-                                            "Pass" -> "Passed"
-                                            "Fail" -> "Failed"
-                                            else -> "Unsupported"
-                                        }
+                                Text(
+                                    stringResource(R.string.checks_item, i + 1, stringResource(checkRes(label))),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Copy(stringResource(checkSteps[i]))
+                                Choices(names, names.getOrElse(stored.indexOf(results[label])) { "" }) { name ->
+                                    val result = stored[names.indexOf(name)]
                                     remote.mark(
                                         label,
                                         if (results[label] == result) "Untested" else result,
@@ -333,7 +306,7 @@ fun Sheet(
                                 }
                             }
                         }
-                        Primary("Review diagnostics") { show(Panel.DIAGNOSTICS) }
+                        Primary(stringResource(R.string.sheet_review_diagnostics)) { show(Panel.DIAGNOSTICS) }
                     }
                 }
             }
@@ -380,7 +353,7 @@ private fun Buttons(keys: List<Key>, count: Int, click: (Key) -> Unit) {
                     }
                 val icon = Glyph.entries.firstOrNull { it.name == key.name }
                 Action(
-                    key.label,
+                    key.text(),
                     Modifier.weight(1f).height(58.dp),
                     icon,
                     background = tint ?: colors.surfaceVariant,

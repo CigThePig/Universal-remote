@@ -1,5 +1,6 @@
 package dev.ross.remote
 
+import androidx.annotation.StringRes
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
@@ -171,7 +172,7 @@ class RemoteController(
                     }
                 }
             }
-            PowerAction.HELP -> notice("Check your Wi-Fi and TV connection. See Help in Settings.")
+            PowerAction.HELP -> notice(t(R.string.ctl_help))
             else -> Unit
         }
     }
@@ -191,6 +192,9 @@ class RemoteController(
     private var offHint: Job? = null
     private var networkId: Long? = null
     private var lastPowerRequest = 0L
+
+    // User-facing text. History lines written with log() stay English for diagnostics.
+    private fun t(@StringRes id: Int, vararg args: Any) = Texts.get(id, *args)
 
     private fun log(msg: String) {
         val time = LocalTime.now().format(DateTimeFormatter.ISO_LOCAL_TIME).take(8)
@@ -242,7 +246,7 @@ class RemoteController(
         if (value.isNotBlank() && manual.isEmpty()) return
         val detected = if (tv.networkType == "Ethernet") tv.wiredMac else tv.wifiMac
         update(tv.copy(mac = manual.ifEmpty { detected }, manualMac = manual.isNotEmpty()))
-        notice(if (manual.isEmpty()) "Using detected wake address" else "Manual wake address saved")
+        notice(if (manual.isEmpty()) t(R.string.ctl_mac_detected) else t(R.string.ctl_mac_manual))
     }
 
     private fun observed(feature: Feature) {
@@ -253,7 +257,7 @@ class RemoteController(
     fun resetEvidence() {
         s.tv?.takeIf { s.saved }?.let { update(it.copy(evidence = emptySet())) }
         s = s.copy(apps = null, audio = null, appMessage = "", listingTimedOut = false)
-        notice("Observations cleared. Your pairing and test results are unchanged.")
+        notice(t(R.string.ctl_observations_cleared))
     }
 
     fun promote(app: AppLink) {
@@ -273,7 +277,7 @@ class RemoteController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    notice("Local service unavailable. Use the remote buttons.")
+                    notice(t(R.string.ctl_service_unavailable))
                 } finally {
                     if (isActive) s = s.copy(busy = false)
                 }
@@ -294,11 +298,11 @@ class RemoteController(
         val fresh = provider.identify(tv.ip)
         currentCoroutineContext().ensureActive()
         val current = s.tv ?: return@request
-        if (fresh == null || fresh.id != tv.id) notice("No matching device details returned.")
+        if (fresh == null || fresh.id != tv.id) notice(t(R.string.ctl_no_details))
         else {
             update(mergeInfo(current, fresh))
             log("Metadata · refreshed, power field ${fresh.reported}")
-            notice("TV details refreshed.")
+            notice(t(R.string.ctl_details_refreshed))
         }
     }
 
@@ -321,7 +325,7 @@ class RemoteController(
 
     fun launchApp(app: AppLink) {
         val tv = s.tv ?: return
-        if (!s.live) { notice("Connect to your TV first."); return }
+        if (!s.live) { notice(t(R.string.ctl_connect_first_tv)); return }
         application(app, tv.preferred(app), everyday = true)
     }
 
@@ -332,19 +336,19 @@ class RemoteController(
         if (method == Method.SECURE && (tv.pin.isBlank() || tv.plain)) return
         val now = clock()
         if (launch && lastLaunch != 0L && now - lastLaunch in 0..1_500_000_000L) {
-            notice("Wait a moment before another launch.")
+            notice(t(R.string.ctl_launch_wait))
             return
         }
         if (launch) lastLaunch = now
         clearAppMessage()
         val requestSelection = selection
-        if (everyday) s = s.copy(appMessage = "Opening on your TV…")
+        if (everyday) s = s.copy(appMessage = t(R.string.ctl_opening))
         if (method in listOf(Method.NATIVE, Method.DEEP)) {
             if (!launch) return
             val deep = method == Method.DEEP
             val action = if (deep) "deep link" else "native"
             awaitingSocketReply = true
-            s = s.copy(appMessage = "Check your TV for the app.")
+            s = s.copy(appMessage = t(R.string.ctl_check_app))
             log("Apps · WebSocket $action requested")
             send(Command.Launch(app.copy(deep = deep)))
             return
@@ -359,14 +363,17 @@ class RemoteController(
             val response =
                 result.response?.let { "HTTP $it" }
                     ?: if (result.transmitted) "Sent, no reply" else "No reply"
+            val shown =
+                result.response?.let { t(R.string.ctl_http, it) }
+                    ?: t(if (result.transmitted) R.string.ctl_sent_no_reply else R.string.ctl_no_reply)
             log("Apps · ${method.name} $response · ${result.status.name}")
             if (requestSelection == selection)
                 s = s.copy(appMessage = if (everyday) when (result.status) {
-                    AppStatus.VISIBLE -> "The TV reports the app is open."
-                    AppStatus.RUNNING -> "The app is running. Check the TV screen."
-                    AppStatus.MISSING, AppStatus.DENIED, AppStatus.UNSUPPORTED -> "Couldn’t open it this way. Tap Manage to change how it opens."
-                    else -> "Check your TV. If nothing changed, tap Manage."
-                } else "$response · ${result.status.message}")
+                    AppStatus.VISIBLE -> t(R.string.ctl_app_open)
+                    AppStatus.RUNNING -> t(R.string.ctl_app_running)
+                    AppStatus.MISSING, AppStatus.DENIED, AppStatus.UNSUPPORTED -> t(R.string.ctl_app_failed)
+                    else -> t(R.string.ctl_app_unsure)
+                } else t(R.string.ctl_app_result, shown, t(result.status.res)))
         }
     }
 
@@ -421,7 +428,7 @@ class RemoteController(
                 s.copy(
                     status = Status.IDLE,
                     problem =
-                        if (!allowed) "Local access is required." else "Connect to your home Wi-Fi.",
+                        if (!allowed) t(R.string.ctl_local_required) else t(R.string.ctl_home_wifi),
                 )
         } else if (
             !s.setup &&
@@ -467,8 +474,8 @@ class RemoteController(
         s =
             s.copy(
                 problem =
-                    if (!s.permission) "Allow local network access."
-                    else "Connect to your home Wi-Fi."
+                    if (!s.permission) t(R.string.ctl_allow_local)
+                    else t(R.string.ctl_home_wifi)
             )
         return false
     }
@@ -482,7 +489,7 @@ class RemoteController(
     fun scan(ip: String? = null) {
         if (!available()) return
         if (ip != null && !localAddress(ip)) {
-            s = s.copy(problem = "Enter a private IPv4 address, like 192.168.1.40.")
+            s = s.copy(problem = t(R.string.ctl_private_ip))
             return
         }
         stopWork()
@@ -504,14 +511,14 @@ class RemoteController(
                                 s.copy(
                                     nearby = listOf(Tv(ip)),
                                     problem =
-                                        "No TV details returned. Tap the address to try a direct connection.",
+                                        t(R.string.ctl_no_details_direct),
                                 )
                         }
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    s = s.copy(problem = "Search failed. Check Wi-Fi and try the TV address.")
+                    s = s.copy(problem = t(R.string.ctl_search_failed))
                 }
                 if (isActive)
                     s =
@@ -520,7 +527,7 @@ class RemoteController(
                             problem =
                                 s.problem.ifBlank {
                                     if (s.nearby.isEmpty())
-                                        "No TVs found. Turn the TV on or enter its IP address."
+                                        t(R.string.ctl_no_tvs)
                                     else ""
                                 },
                         )
@@ -707,7 +714,7 @@ class RemoteController(
             s =
                 s.copy(
                     status = Status.UNREACHABLE,
-                    problem = "Could not send wake packets. Check Wi-Fi, VPN and the TV address.",
+                    problem = t(R.string.ctl_wake_failed),
                 )
             false
         }
@@ -726,18 +733,18 @@ class RemoteController(
     private suspend fun keep(tv: Tv, token: String): Boolean {
         val saved = runCatching { store.saveToken(tv, token) }.isSuccess
         currentCoroutineContext().ensureActive()
-        if (!saved) notice("Could not save pairing. Approval may be needed again.")
+        if (!saved) notice(t(R.string.ctl_token_not_saved))
         return saved
     }
 
     // One non-toggle request. It never follows an ordinary reconnect.
     private suspend fun screenOnAfterWake(channel: Channel<Command>) {
         guardPower()
-        s = s.copy(displayHint = "Connection restored. Waiting to request screen on.")
+        s = s.copy(displayHint = t(R.string.ctl_restored_waiting))
         delay(900)
         currentCoroutineContext().ensureActive()
         if (!channel.trySend(Command.Button(Key.POWERON)).isSuccess)
-            notice("Screen on could not be queued.")
+            notice(t(R.string.ctl_screen_on_not_queued))
     }
 
     private fun received(event: Event) {
@@ -767,16 +774,17 @@ class RemoteController(
                     val result =
                         when (event.code) {
                             401,
-                            403 -> AppStatus.DENIED.message
-                            404 -> AppStatus.MISSING.message
+                            403 -> t(AppStatus.DENIED.res)
+                            404 -> t(AppStatus.MISSING.res)
                             405,
-                            501 -> AppStatus.UNSUPPORTED.message
-                            else -> "App visibility unconfirmed."
+                            501 -> t(AppStatus.UNSUPPORTED.res)
+                            else -> t(R.string.ctl_visibility_unconfirmed)
                         }
-                    s = s.copy(appMessage = "TV replied$code. $result")
+                    s = s.copy(appMessage = event.code?.let { t(R.string.ctl_tv_replied_code, it, result) }
+                        ?: t(R.string.ctl_tv_replied, result))
                 }
             }
-            Event.Error -> notice("The TV reported an error. This feature may be unsupported.")
+            Event.Error -> notice(t(R.string.ctl_tv_error))
             else -> Unit
         }
     }
@@ -795,7 +803,7 @@ class RemoteController(
     // A drop soon after the owner's Power is expected sleep, not a fault to retry.
     private fun asleepAfterPower(): Boolean {
         if (powerAt == 0L || clock() - powerAt !in 0L..15_000_000_000L) return false
-        s = s.copy(status = Status.STANDBY, problem = "The TV disconnected after Power. It may be asleep.")
+        s = s.copy(status = Status.STANDBY, problem = t(R.string.ctl_asleep))
         return true
     }
 
@@ -833,7 +841,7 @@ class RemoteController(
         when {
             key == Key.POWER -> {
                 powerAt = clock()
-                s = s.copy(recentPowerOff = true, displayHint = "Power requested. Check the TV.")
+                s = s.copy(recentPowerOff = true, displayHint = t(R.string.ctl_power_requested))
                 offHint?.cancel()
                 offHint =
                     scope.launch {
@@ -843,12 +851,12 @@ class RemoteController(
             }
             key == Key.POWERON -> {
                 powerAt = 0
-                s = s.copy(displayHint = "Turning on… Check the TV.")
-                notice("Screen on requested. Check the display.")
+                s = s.copy(displayHint = t(R.string.ctl_turning_on))
+                notice(t(R.string.ctl_screen_on_requested))
             }
             cmd is Command.Launch ->
-                if (awaitingSocketReply) s = s.copy(appMessage = "Request sent. Check your TV.")
-            cmd is Command.Type || cmd == Command.Finish -> notice("Check the selected TV field.")
+                if (awaitingSocketReply) s = s.copy(appMessage = t(R.string.ctl_request_sent))
+            cmd is Command.Type || cmd == Command.Finish -> notice(t(R.string.ctl_check_field))
         }
     }
 
@@ -857,15 +865,15 @@ class RemoteController(
             when (error) {
                 Failure.AUTH,
                 Failure.TIMEOUT ->
-                    Status.AUTH to "Check the TV’s device list, then pair again and choose Allow."
+                    Status.AUTH to t(R.string.ctl_fail_auth)
                 Failure.PIN ->
                     Status.CHANGED to
-                        "TV identity could not be verified. Check the TV before forgetting it and pairing again."
+                        t(R.string.ctl_fail_pin)
                 Failure.UNSUPPORTED ->
-                    Status.UNSUPPORTED to "The TV did not offer this remote protocol."
+                    Status.UNSUPPORTED to t(R.string.ctl_fail_unsupported)
                 else ->
                     Status.UNREACHABLE to
-                        "Check the TV is on and both devices are on the same home network."
+                        t(R.string.ctl_fail_offline)
             }
         s =
             s.copy(
@@ -882,12 +890,12 @@ class RemoteController(
         val power = cmd is Command.Button && cmd.key == Key.POWER
         val now = clock()
         if (power && s.wakeGuard) {
-            notice("Wait for startup before using Power.")
+            notice(t(R.string.ctl_wait_startup))
             return
         }
         if (power && lastPowerRequest != 0L && now - lastPowerRequest in 0L..1_500_000_000L) return
         if (!active || !s.live) {
-            notice("Connect to the TV first.")
+            notice(t(R.string.ctl_connect_first))
             return
         }
         // Install the timeout before queuing. A local provider may respond inline.
@@ -908,9 +916,9 @@ class RemoteController(
             }
             if (cmd is Command.Launch) {
                 awaitingSocketReply = false
-                s = s.copy(appMessage = "Queue full. Launch not sent.")
+                s = s.copy(appMessage = t(R.string.ctl_queue_full))
             }
-            notice("Busy. Try again.")
+            notice(t(R.string.ctl_busy))
             return
         }
         if (power) lastPowerRequest = now

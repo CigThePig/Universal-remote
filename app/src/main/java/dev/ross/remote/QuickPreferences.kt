@@ -1,5 +1,6 @@
 package dev.ross.remote
 
+import androidx.compose.ui.res.stringResource
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Intent
@@ -24,26 +25,26 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
     }
     val ready = s.saved && s.tv?.quickEligible() == true
     if (!ready) {
-        Copy("Connect to a TV with secure pairing before setting up shortcuts.")
-        if (p.locked || p.notification) Primary("Disable all quick access") {
+        Copy(stringResource(R.string.quick_connect_first))
+        if (p.locked || p.notification) Primary(stringResource(R.string.quick_disable_all)) {
             remote.options(p.copy(locked=false, lockedPower=false, lockedVolumeKeys=false, notification=false))
         }
         return
     }
-    Eyebrow("Lock screen")
-    Option("Allow while locked", p.locked) {
+    Eyebrow(stringResource(R.string.quick_lock_screen))
+    Option(stringResource(R.string.quick_allow_locked), p.locked) {
         remote.options(p.copy(locked=it, lockedPower=false, lockedVolumeKeys=false))
     }
-    Copy("Anyone holding your locked phone can use these TV controls. Your phone stays locked.")
+    Copy(stringResource(R.string.quick_locked_warning))
     if (p.locked) {
-        Option("Power in compact remote", p.lockedPower) { remote.options(p.copy(lockedPower=it)) }
-        Option("Phone volume keys in compact remote", p.lockedVolumeKeys) {
+        Option(stringResource(R.string.quick_locked_power), p.lockedPower) { remote.options(p.copy(lockedPower=it)) }
+        Option(stringResource(R.string.quick_locked_volume), p.lockedVolumeKeys) {
             remote.options(p.copy(lockedVolumeKeys=it))
         }
-        Copy("While locked, volume keys change the TV only with the compact remote open.")
+        Copy(stringResource(R.string.quick_locked_volume_help))
     }
     HorizontalDivider()
-    Option("Remote notification", p.notification) { on ->
+    Option(stringResource(R.string.quick_notification), p.notification) { on ->
         if (on && Build.VERSION.SDK_INT >= 33 &&
             c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
             permission.launch("android.permission.POST_NOTIFICATIONS")
@@ -52,34 +53,36 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
             remote.options(p.copy(notification=on && !blocked))
         }
     }
-    Copy("Connect once, then expand TV remote on your lock screen. Use the buttons directly if tapping the card asks you to unlock.")
+    Copy(stringResource(R.string.quick_notification_help))
     if (p.notification) {
-        Option("Arrows and playback", p.navigation) { remote.options(p.copy(navigation = it)) }
-        Eyebrow("Keep notification")
-        Choices(Lifetime.entries.map { it.label }, p.lifetime.label) { label ->
-            remote.options(p.copy(lifetime = Lifetime.entries.first { it.label == label }))
+        Option(stringResource(R.string.quick_navigation), p.navigation) { remote.options(p.copy(navigation = it)) }
+        Eyebrow(stringResource(R.string.quick_keep_notification))
+        val lifetimes = Lifetime.entries.map { stringResource(it.res) }
+        Choices(lifetimes, stringResource(p.lifetime.res)) { label ->
+            remote.options(p.copy(lifetime = Lifetime.entries[lifetimes.indexOf(label)]))
         }
-        Copy("Swipe to dismiss. Reopen the full remote and connect to show it again. Android may clear it after a restart.")
+        Copy(stringResource(R.string.quick_dismiss_help))
     }
     if (blocked || p.notification) TextButton(onClick={
         c.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName))
-    }) { Text("Phone notification settings") }
-    Primary("Open compact remote") { c.startActivity(QuickAccess.compact(c,"preview")) }
-    Eyebrow("More shortcuts")
+    }) { Text(stringResource(R.string.quick_notification_settings)) }
+    Primary(stringResource(R.string.quick_open_compact)) { c.startActivity(QuickAccess.compact(c,"preview")) }
+    Eyebrow(stringResource(R.string.quick_more_shortcuts))
     if (Build.VERSION.SDK_INT >= 33) {
-        var hint by rememberSaveable { mutableStateOf("") }
+        var hint by rememberSaveable { mutableIntStateOf(0) }
+        val tile = stringResource(R.string.tv_remote)
         OutlinedButton(onClick = {
             c.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
-                ComponentName(c, RemoteTile::class.java), "TV remote", Icon.createWithResource(c,R.drawable.ic_quick),
+                ComponentName(c, RemoteTile::class.java), tile, Icon.createWithResource(c,R.drawable.ic_quick),
                 c.mainExecutor) { result ->
                     hint = if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
                         result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED)
-                        "Look for TV remote in Quick Settings." else "Use Edit in Quick Settings to add TV remote."
+                        R.string.quick_tile_added else R.string.quick_tile_manual
                 }
-        }) { Text("Add Quick Settings tile") }
-        if(hint.isNotEmpty()) Copy(hint)
-    } else Copy("Edit Quick Settings to add TV remote.")
-    Eyebrow("Widgets")
-    Copy("Choose TV remote for volume or TV navigation for a larger pad. Hold an empty home screen area and choose Widgets.")
-    Copy("If your lock screen has a widget picker, look for the same controls there. Some phones only offer selected widgets. Use the notification if yours is missing.")
+        }) { Text(stringResource(R.string.quick_add_tile)) }
+        if (hint != 0) Copy(stringResource(hint))
+    } else Copy(stringResource(R.string.quick_edit_tiles))
+    Eyebrow(stringResource(R.string.quick_widgets))
+    Copy(stringResource(R.string.quick_widgets_help))
+    Copy(stringResource(R.string.quick_lock_widgets_help))
 }

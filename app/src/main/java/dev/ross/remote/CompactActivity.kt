@@ -1,5 +1,6 @@
 package dev.ross.remote
 
+import androidx.compose.ui.res.stringResource
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -120,8 +121,8 @@ internal fun PowerQuestion(s: State, remote: RemoteController, allowed: () -> Bo
     if (s.confirmPower && s.live) {
         AlertDialog(
             onDismissRequest = remote::dismissPower,
-            title = { Text("Turn off the TV?") },
-            text = { Text("If the screen is already dark, choose Turn on instead.") },
+            title = { Text(stringResource(R.string.compact_turn_off_title)) },
+            text = { Text(stringResource(R.string.compact_turn_off_body)) },
             confirmButton = {
                 // Check consent while the question is still showing. The compact check
                 // reads confirmPower because the dialog holds window focus.
@@ -129,14 +130,14 @@ internal fun PowerQuestion(s: State, remote: RemoteController, allowed: () -> Bo
                     val ok = allowed()
                     remote.dismissPower()
                     if (ok) remote.send(Command.Button(Key.POWER))
-                }) { Text("Turn off") }
+                }) { Text(stringResource(R.string.compact_turn_off)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     val ok = allowed()
                     remote.dismissPower()
                     if (ok) remote.screenOn()
-                }) { Text("Turn on") }
+                }) { Text(stringResource(R.string.compact_turn_on)) }
             }
         )
     }
@@ -156,41 +157,41 @@ internal fun Compact(s: State, remote: RemoteController, close: () -> Unit, allo
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("TV remote", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        Text(when {
-                            s.checkingPower -> "Checking TV…"
-                            s.wakeGuard -> "Starting TV…"
-                            s.recentPowerOff -> "Power requested"
-                            else -> s.status.title
-                        },color = if(s.live) c.primary else c.onSurfaceVariant)
+                        Text(stringResource(R.string.tv_remote), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(when {
+                            s.checkingPower -> R.string.ui_checking_tv
+                            s.wakeGuard -> R.string.ui_starting_tv
+                            s.recentPowerOff -> R.string.ui_power_requested
+                            else -> s.status.res
+                        }),color = if(s.live) c.primary else c.onSurfaceVariant)
                     }
-                    if (s.prefs.lockedPower) Action("Power", icon=Glyph.POWER,
+                    if (s.prefs.lockedPower) Action(stringResource(R.string.key_power), icon=Glyph.POWER,
                         background=c.error.copy(.12f), tint=c.error) { if (allowed(true)) remote.power() }
                     Spacer(Modifier.width(12.dp))
-                    Action("Close remote", icon=Glyph.CLOSE, click=close)
+                    Action(stringResource(R.string.compact_close), icon=Glyph.CLOSE, click=close)
                 }
                 if (s.live) {
                     Pad(diameter, ::press)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         listOf(Key.RETURN to Glyph.RETURN, Key.HOME to Glyph.HOME,
                             Key.PLAY to Glyph.PLAY, Key.PAUSE to Glyph.PAUSE).forEach { (key, icon) ->
-                            Action(key.label, Modifier.weight(1f).height(60.dp), icon) { hit(key) }
+                            Action(key.text(), Modifier.weight(1f).height(60.dp), icon) { hit(key) }
                         }
                     }
                     Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Rocker(Modifier.weight(1f), true, ::hit)
-                        Action("Mute",Modifier.size(56.dp),Glyph.MUTE) { hit(Key.MUTE) }
+                        Action(stringResource(R.string.key_mute),Modifier.size(56.dp),Glyph.MUTE) { hit(Key.MUTE) }
                         Rocker(Modifier.weight(1f), false, ::hit)
                     }
                 } else if (s.status in listOf(Status.STARTING,Status.WAKE,Status.CONNECTING,Status.PAIR)) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else if (s.status == Status.AUTH || s.status == Status.CHANGED || !s.permission) {
-                    Copy("Unlock your phone and open Universal Remote to reconnect.")
+                    Copy(stringResource(R.string.compact_unlock_reconnect))
                 } else {
-                    Copy("Check that the TV and phone are on the same Wi-Fi.")
-                    Primary("Reconnect") { if (allowed(false)) remote.retry() }
+                    Copy(stringResource(R.string.compact_same_wifi))
+                    Primary(stringResource(R.string.ui_reconnect)) { if (allowed(false)) remote.retry() }
                 }
-                Text("Quick controls", color=c.onSurfaceVariant, fontSize=13.sp)
+                Text(stringResource(R.string.compact_quick_controls), color=c.onSurfaceVariant, fontSize=13.sp)
             }
         }
     }

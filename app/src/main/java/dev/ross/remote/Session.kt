@@ -13,6 +13,11 @@ import kotlinx.coroutines.flow.*
 
 class RemoteAppHost : Application() {
     internal var session: Session? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        Texts.resolve = { id, args -> getString(id, *args) }
+    }
 }
 
 internal val Context.session: Session

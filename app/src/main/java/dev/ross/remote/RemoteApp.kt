@@ -1,5 +1,6 @@
 package dev.ross.remote
 
+import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -182,9 +183,9 @@ private fun Setup(s: State, remote: RemoteController, request: () -> Unit, show:
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Eyebrow("Universal Remote")
+            Eyebrow(stringResource(R.string.ui_app_name_eyebrow))
             Spacer(Modifier.weight(1f))
-            Action("Settings", icon = Glyph.SETTINGS) { show(Panel.SETTINGS) }
+            Action(stringResource(R.string.ui_settings), icon = Glyph.SETTINGS) { show(Panel.SETTINGS) }
         }
         val fresh = s.profiles.TVs.isEmpty() && s.nearby.isEmpty() && !s.scanning && !manual
         if (fresh) {
@@ -201,7 +202,7 @@ private fun Setup(s: State, remote: RemoteController, request: () -> Unit, show:
             }
         }
         Text(
-            if (fresh) "Find your TV" else "Your TVs",
+            if (fresh) stringResource(R.string.ui_find_your_tv) else stringResource(R.string.ui_your_tvs),
             fontSize = 36.sp,
             letterSpacing = (-1.2).sp,
             fontWeight = FontWeight.SemiBold,
@@ -209,25 +210,25 @@ private fun Setup(s: State, remote: RemoteController, request: () -> Unit, show:
         )
         if (!s.permission || fresh) {
             Copy(
-                "Turn on your Samsung TV and connect your phone to the same Wi-Fi. Local network access lets this phone find and control your TV."
+                stringResource(R.string.ui_setup_intro)
             )
         }
         fun detail(t: Tv) = listOf(t.model, t.ip).filter(String::isNotEmpty).joinToString("   ·   ")
         if (s.permission) {
-            if (s.profiles.TVs.isNotEmpty()) Eyebrow("Saved")
+            if (s.profiles.TVs.isNotEmpty()) Eyebrow(stringResource(R.string.ui_saved))
             s.profiles.TVs.forEach { Item(it.name, detail(it), Glyph.TV) { remote.select(it) } }
             if (s.scanning) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Copy("Looking for Samsung TVs on your network…")
+                Copy(stringResource(R.string.ui_looking))
             }
-            if (s.nearby.isNotEmpty()) Eyebrow("On this network")
+            if (s.nearby.isNotEmpty()) Eyebrow(stringResource(R.string.ui_on_network))
             s.nearby.forEach { Item(it.name, detail(it), Glyph.TV) { remote.select(it) } }
             if (s.problem.isNotEmpty()) Copy(s.problem)
         }
         if (!s.scanning) {
             Primary(
-                if (!s.permission) "Allow access & search"
-                else if (fresh) "Find TVs" else "Search again",
+                if (!s.permission) stringResource(R.string.ui_allow_and_search)
+                else if (fresh) stringResource(R.string.ui_find_tvs) else stringResource(R.string.ui_search_again),
                 action = request,
             )
             if (s.permission && !manual) {
@@ -235,24 +236,24 @@ private fun Setup(s: State, remote: RemoteController, request: () -> Unit, show:
                     onClick = { manual = true },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
-                    Text("Enter IP address")
+                    Text(stringResource(R.string.ui_enter_ip))
                 }
             }
         }
         if (manual && s.permission) {
-            Copy("Find the TV address under Network status → IP settings.")
+            Copy(stringResource(R.string.ui_find_address))
             OutlinedTextField(
                 ip,
                 { ip = it.take(15) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("TV address") },
+                label = { Text(stringResource(R.string.ui_tv_address)) },
                 placeholder = { Text("192.168.1.40") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )
-            Primary("Connect", !s.scanning) { remote.scan(ip.trim()) }
+            Primary(stringResource(R.string.ui_connect), !s.scanning) { remote.scan(ip.trim()) }
         }
-        if (fresh) Copy("No account, ads or tracking. Pair only on a trusted home network.")
+        if (fresh) Copy(stringResource(R.string.ui_privacy))
     }
 }
 
@@ -286,7 +287,7 @@ private fun Header(s: State, remote: RemoteController, show: (Panel) -> Unit) {
         Column(
             Modifier.weight(1f)
                 .clip(RoundedCornerShape(10.dp))
-                .clickable(onClickLabel = "Switch TV") { remote.devices() }
+                .clickable(onClickLabel = stringResource(R.string.ui_switch_tv)) { remote.devices() }
                 .heightIn(min = 50.dp),
             verticalArrangement = Arrangement.Center,
         ) {
@@ -310,24 +311,27 @@ private fun Header(s: State, remote: RemoteController, show: (Panel) -> Unit) {
                     Modifier.size(7.dp)
                         .background(if (s.live) colors.primary else colors.outline, CircleShape)
                 )
+                val condition =
+                    when {
+                        s.checkingPower -> stringResource(R.string.ui_checking_tv)
+                        s.live && s.recentPowerOff -> stringResource(R.string.ui_power_requested)
+                        s.live && s.wakeGuard -> stringResource(R.string.ui_starting_tv)
+                        else -> stringResource(s.status.res)
+                    }
                 Text(
-                    (when {
-                        s.checkingPower -> "Checking TV…"
-                        s.live && s.recentPowerOff -> "Power requested"
-                        s.live && s.wakeGuard -> "Starting TV…"
-                        else -> s.status.title
-                    }) +
-                        if (s.live && s.tv?.plain == true) " · Unencrypted" else "",
+                    if (s.live && s.tv?.plain == true)
+                        stringResource(R.string.ui_status_unencrypted, condition)
+                    else condition,
                     color = if (s.live) colors.primary else colors.onSurfaceVariant,
                     fontSize = 13.sp,
                 )
             }
         }
-        Action("Settings", icon = Glyph.SETTINGS, background = Color.Transparent) {
+        Action(stringResource(R.string.ui_settings), icon = Glyph.SETTINGS, background = Color.Transparent) {
             show(Panel.SETTINGS)
         }
         Action(
-            "Power",
+            stringResource(R.string.key_power),
             icon = Glyph.POWER,
             background = colors.error.copy(.12f),
             tint = colors.error,
@@ -351,37 +355,37 @@ private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit
             if (waiting) CircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 2.dp)
             IconLine(Glyph.TV, 40.dp, colors.primary)
         }
-        Title(if (s.status == Status.PAIR) "Check your TV" else s.status.title)
+        Title(if (s.status == Status.PAIR) stringResource(R.string.ui_check_your_tv) else stringResource(s.status.res))
         Copy(
             when (s.status) {
                 Status.PAIR ->
-                    "Choose Allow for Universal Remote on the TV. Samsung requires this approval to protect your TV. Without a remote, try the TV’s physical controller or a supported USB keyboard with arrows and Enter. Controls vary by model."
-                Status.CONNECTING -> "Choose Allow if your TV asks."
-                Status.WAKE -> "Waking your TV…"
+                    stringResource(R.string.ui_pair_help)
+                Status.CONNECTING -> stringResource(R.string.ui_connecting_help)
+                Status.WAKE -> stringResource(R.string.ui_waking)
                 Status.STARTING ->
-                    "Give your TV a moment to start. Keep the remote open."
+                    stringResource(R.string.ui_starting_help)
                 Status.AUTH ->
-                    "Check External Device Manager → Device Connection Manager → Device List on the TV. Remove a denied entry, then choose Pair again."
-                else -> s.problem.ifEmpty { "Reconnect or choose another TV." }
+                    stringResource(R.string.ui_auth_help)
+                else -> s.problem.ifEmpty { stringResource(R.string.ui_reconnect_or_choose) }
             }
         )
         if (!waiting) {
-            Primary(if (s.status == Status.AUTH) "Pair again" else "Reconnect") {
+            Primary(if (s.status == Status.AUTH) stringResource(R.string.ui_pair_again) else stringResource(R.string.ui_reconnect)) {
                 remote.retry(reset = s.status == Status.AUTH)
             }
             if (s.allowPlain)
-                Item("Try unencrypted connection", "For earlier TVs on a trusted network.") {
+                Item(stringResource(R.string.ui_try_unencrypted), stringResource(R.string.ui_try_unencrypted_detail)) {
                     show(Panel.LEGACY)
                 }
             if (!s.tv?.mac.isNullOrEmpty())
-                Item("Turn TV on", "Try waking your TV", Glyph.POWER) { remote.power() }
+                Item(stringResource(R.string.ui_turn_tv_on), stringResource(R.string.ui_try_waking), Glyph.POWER) { remote.power() }
         }
         OutlinedButton(
             onClick = remote::devices,
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
         ) {
-            Text(if (waiting) "Cancel" else "Choose TV")
+            Text(if (waiting) stringResource(R.string.ui_cancel) else stringResource(R.string.ui_choose_tv))
         }
-        Item("Connection help", "Pairing and power", Glyph.TV) { show(Panel.HELP) }
+        Item(stringResource(R.string.ui_connection_help), stringResource(R.string.ui_pairing_and_power), Glyph.TV) { show(Panel.HELP) }
     }
 }

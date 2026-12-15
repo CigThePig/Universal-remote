@@ -53,15 +53,16 @@ fun dialName(id: String) =
         else -> null
     }
 
-enum class AppStatus(val message: String) {
-    VISIBLE("TV reports the app is visible."),
-    RUNNING("TV reports the app is running. Check the screen."),
-    STOPPED("TV reports the app is not running."),
-    PRESENT("TV returned app details. Launch unconfirmed."),
-    MISSING("App or endpoint unavailable on this route."),
-    UNSUPPORTED("This request is unsupported on this route."),
-    DENIED("TV refused this request."),
-    UNKNOWN("No reliable app status. Check the screen."),
+// Display text for each status lives in labels.xml (see AppStatus.res).
+enum class AppStatus {
+    VISIBLE,
+    RUNNING,
+    STOPPED,
+    PRESENT,
+    MISSING,
+    UNSUPPORTED,
+    DENIED,
+    UNKNOWN,
 }
 
 data class AppResult(val response: Int?, val status: AppStatus, val transmitted: Boolean = false) {

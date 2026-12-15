@@ -65,7 +65,7 @@ internal object QuickAccess {
     @Suppress("MissingPermission")
     fun post(c: Context, tv: String): Boolean {
         val manager = c.getSystemService(NotificationManager::class.java)!!
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "TV shortcuts",
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, c.getString(R.string.quick_channel),
             NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
                 enableVibration(false)
@@ -84,8 +84,8 @@ internal object QuickAccess {
             Intent(c,QuickReceiver::class.java).setAction("dismiss").putExtra("ticket", ticket),
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b = Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_quick)
-            .setContentTitle("TV remote").setContentText(
-                if (settings.navigation) "Tap to open · Expand for controls" else "Expand for volume and mute"
+            .setContentTitle(c.getString(R.string.tv_remote)).setContentText(
+                c.getString(if (settings.navigation) R.string.quick_notification_open else R.string.quick_notification_volume)
             )
             .setVisibility(if (settings.locked) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_SECRET).setOnlyAlertOnce(true)
             .setDeleteIntent(dismiss).setShowWhen(false).setTimeoutAfter(life.duration).setContentIntent(open(c, "notification"))
@@ -95,7 +95,7 @@ internal object QuickAccess {
             bindPad(c, controls, ticket)
             b.setStyle(Notification.DecoratedCustomViewStyle()).setCustomBigContentView(controls)
         }
-        volume.zip(listOf("Vol −", "Mute", "Vol +")).forEach { (key, label) ->
+        volume.zip(listOf(R.string.quick_vol_down, R.string.widget_silence, R.string.quick_vol_up).map(c::getString)).forEach { (key, label) ->
             b.addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_quick),
                 label, command(c, key, ticket)).apply {
                     if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(!settings.locked)

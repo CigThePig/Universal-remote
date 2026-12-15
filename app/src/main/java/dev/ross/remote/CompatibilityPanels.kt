@@ -1,5 +1,6 @@
 package dev.ross.remote
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -32,7 +33,7 @@ private fun Hint(text: String) {
 @Composable
 fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (AppLink) -> Unit) {
     val tv = s.tv ?: return
-    var tab by rememberSaveable { mutableStateOf("On TV") }
+    var tab by rememberSaveable { mutableStateOf(TAB_TV) }
     var custom by rememberSaveable { mutableStateOf("") }
     var alias by rememberSaveable { mutableStateOf("") }
     var managing by rememberSaveable { mutableStateOf(false) }
@@ -43,14 +44,14 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
     LaunchedEffect(s.live) {
         if (s.live && s.apps == null && !s.requesting) remote.send(Command.Apps)
     }
-    Item("Open Smart Hub", "Show Home on the TV", Glyph.HOME) {
+    Item(stringResource(R.string.apps_open_smart_hub), stringResource(R.string.apps_show_home), Glyph.HOME) {
         remote.send(Command.Button(Key.HOME))
         close()
     }
     if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (s.appMessage.isNotEmpty()) Hint(s.appMessage)
     if (tv.favorites.isNotEmpty()) {
-        Eyebrow("Favorites")
+        Eyebrow(stringResource(R.string.apps_favorites))
         Row(
             Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -66,51 +67,56 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Choices(listOf("On TV", "Catalog"), tab) { tab = it } }
-        TextButton(onClick = { managing = !managing; tab="On TV"; remote.clearAppMessage() }) {
-            Text(if (managing) "Done" else "Manage")
+        val tabs = listOf(TAB_TV to stringResource(R.string.apps_tab_tv), TAB_CATALOG to stringResource(R.string.apps_tab_catalog))
+        Box(Modifier.weight(1f)) {
+            Choices(tabs.map { it.second }, tabs.firstOrNull { it.first == tab }?.second.orEmpty()) { name ->
+                tab = tabs.first { it.second == name }.first
+            }
+        }
+        TextButton(onClick = { managing = !managing; tab = TAB_TV; remote.clearAppMessage() }) {
+            Text(stringResource(if (managing) R.string.apps_done else R.string.apps_manage))
         }
     }
     if (managing) {
-        Copy("Pick an app to change launch options or reorder favorites.")
-        TextButton(onClick = { tab = "Add ID" }) { Text("Add by ID") }
+        Copy(stringResource(R.string.apps_manage_help))
+        TextButton(onClick = { tab = TAB_ADD }) { Text(stringResource(R.string.apps_add_by_id)) }
     }
-    if (tab == "Add ID") {
+    if (tab == TAB_ADD) {
         Copy(
-            "Enter a Samsung app ID for this TV. Open its launch options to test it or save it as a favorite."
+            stringResource(R.string.apps_add_help)
         )
         OutlinedTextField(
             custom,
             { custom = it.take(96) },
             Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("App ID") },
+            label = { Text(stringResource(R.string.apps_app_id)) },
         )
         OutlinedTextField(
             alias,
             { alias = it.take(35) },
             Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Shortcut name (optional)") },
+            label = { Text(stringResource(R.string.apps_shortcut_name)) },
         )
-        Primary("Launch options", validAppId(custom)) {
+        Primary(stringResource(R.string.apps_launch_options), validAppId(custom)) {
             choose(AppLink(custom, alias.ifBlank { custom }))
         }
         return
     }
     val installed = s.apps.orEmpty()
-    if (tab == "Catalog") Copy("Candidate IDs only. Availability depends on your TV and region.")
+    if (tab == TAB_CATALOG) Copy(stringResource(R.string.apps_catalog_help))
     else {
         if (s.requesting) LinearProgressIndicator(Modifier.fillMaxWidth())
         when {
-            s.listingTimedOut -> Copy("No new list arrived. Try Catalog or Smart Hub.")
+            s.listingTimedOut -> Copy(stringResource(R.string.apps_timed_out))
             s.apps?.isEmpty() == true ->
-                Copy("The TV returned an empty list. Try Catalog or Smart Hub.")
-            s.requesting -> Copy("Requesting the TV’s app list…")
-            else -> Copy("Tap to open. Star up to six favorites.")
+                Copy(stringResource(R.string.apps_empty))
+            s.requesting -> Copy(stringResource(R.string.apps_requesting))
+            else -> Copy(stringResource(R.string.apps_tap_help))
         }
     }
-    val list = if (tab == "Catalog") catalog else installed
+    val list = if (tab == TAB_CATALOG) catalog else installed
     list.take(limit).forEach { app ->
         val favorite = tv.favorites.any { it.id == app.id }
         Row(
@@ -142,14 +148,14 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (installed.any { it.id == app.id }) "TV listed" else "Unverified ID",
+                        stringResource(if (installed.any { it.id == app.id }) R.string.apps_tv_listed else R.string.apps_unverified),
                         fontSize = 12.sp,
                         color = colors.onSurfaceVariant,
                     )
                 }
             }
             Action(
-                if (favorite) "Remove ${app.name}" else "Favorite ${app.name}",
+                stringResource(if (favorite) R.string.apps_remove_named else R.string.apps_favorite_named, app.name),
                 icon = Glyph.STAR,
                 background = if (favorite) colors.primary else colors.surfaceContainerLow,
                 tint = if (favorite) colors.onPrimary else colors.onSurfaceVariant,
@@ -158,10 +164,10 @@ fun Launcher(s: State, remote: RemoteController, close: () -> Unit, choose: (App
             }
         }
     }
-    if (limit < list.size) TextButton(onClick = { limit += 16 }) { Text("Show more") }
-    if (tab == "On TV")
+    if (limit < list.size) TextButton(onClick = { limit += 16 }) { Text(stringResource(R.string.apps_show_more)) }
+    if (tab == TAB_TV)
         OutlinedButton(onClick = { remote.send(Command.Apps) }, enabled = s.live && !s.requesting) {
-            Text("Refresh apps")
+            Text(stringResource(R.string.apps_refresh))
         }
 }
 
@@ -171,7 +177,7 @@ fun LaunchOptions(app: AppLink, s: State, remote: RemoteController, back: () -> 
     var method by rememberSaveable { mutableStateOf(tv.preferred(app)) }
     val favorite = tv.favorites.any { it.id == app.id }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Action("Apps list", icon = Glyph.LEFT, click = back)
+        Action(stringResource(R.string.apps_list), icon = Glyph.LEFT, click = back)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 app.name,
@@ -183,7 +189,7 @@ fun LaunchOptions(app: AppLink, s: State, remote: RemoteController, back: () -> 
             Copy(app.id)
         }
         Action(
-            if (favorite) "Remove favorite" else "Save favorite",
+            stringResource(if (favorite) R.string.apps_remove_favorite else R.string.apps_save_favorite),
             icon = Glyph.STAR,
             tint = if (favorite) colors.onPrimary else colors.onSurface,
             background = if (favorite) colors.primary else colors.surfaceVariant,
@@ -192,8 +198,8 @@ fun LaunchOptions(app: AppLink, s: State, remote: RemoteController, back: () -> 
         }
     }
     if (favorite && tv.favorites.firstOrNull()?.id != app.id)
-        TextButton(onClick = { remote.promote(app) }) { Text("Move to first shortcut") }
-    Eyebrow("Launch method")
+        TextButton(onClick = { remote.promote(app) }) { Text(stringResource(R.string.apps_move_first)) }
+    Eyebrow(stringResource(R.string.apps_launch_method))
     val ws = listOf(Method.DEEP, Method.NATIVE)
     val http = buildList {
         if (!tv.plain && tv.pin.isNotEmpty()) add(Method.SECURE)
@@ -201,41 +207,41 @@ fun LaunchOptions(app: AppLink, s: State, remote: RemoteController, back: () -> 
         if (dialName(app.id) != null) add(Method.DIAL)
     }
     listOf(ws, http).forEach { row ->
-        Choices(row.map { it.title }, method.title) { title ->
+        val names = row.map { stringResource(it.res) }
+        Choices(names, stringResource(method.res)) { title ->
             if (!s.busy) {
-                method = row.first { it.title == title }
+                method = row[names.indexOf(title)]
                 remote.clearAppMessage()
             }
         }
     }
     Copy(
-        when (method) {
-            Method.SECURE -> "Use the paired TV’s pinned HTTPS service on port 8002."
-            Method.LOCAL ->
-                "Use local HTTP on port 8001. The app ID is unencrypted. No pairing token is sent."
-            Method.DIAL ->
-                "Use DIAL on port 8080. The app name is unencrypted. No pairing token is sent."
-            else ->
-                "Use the paired remote connection. If nothing happens, try another method yourself."
-        }
+        stringResource(
+            when (method) {
+                Method.SECURE -> R.string.method_secure_help
+                Method.LOCAL -> R.string.method_local_help
+                Method.DIAL -> R.string.method_dial_help
+                else -> R.string.method_remote_help
+            }
+        )
     )
-    if (!s.live) Hint("Disconnected. Reconnect before launching.")
+    if (!s.live) Hint(stringResource(R.string.apps_disconnected))
     if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (s.appMessage.isNotEmpty()) Hint(s.appMessage)
-    Primary("Launch app", s.live && !s.busy) { remote.application(app, method) }
+    Primary(stringResource(R.string.apps_launch_app), s.live && !s.busy) { remote.application(app, method) }
     if (method in http)
         OutlinedButton(
             onClick = { remote.application(app, method, false) },
             enabled = s.live && !s.busy,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            Text("Check state only")
+            Text(stringResource(R.string.apps_check_state))
         }
     OutlinedButton(onClick = { remote.rememberRoute(app,method); back() }) {
-        Text("Use this method for this app")
+        Text(stringResource(R.string.apps_use_method))
     }
-    if (tv.routes.containsKey(app.id)) TextButton(onClick = { remote.rememberRoute(app,null); back() }) { Text("Restore automatic choice") }
-    Copy("Only save a method if you saw the app open on your TV.")
+    if (tv.routes.containsKey(app.id)) TextButton(onClick = { remote.rememberRoute(app,null); back() }) { Text(stringResource(R.string.apps_restore_auto)) }
+    Copy(stringResource(R.string.apps_save_method_help))
 }
 
 @Composable
@@ -244,66 +250,63 @@ fun TextPanel(s: State, remote: RemoteController) {
     var value by rememberSaveable(s.live) { mutableStateOf("") }
     var finish by rememberSaveable { mutableStateOf(true) }
     Hint(
-        if (s.ime) "TV keyboard detected. Keep the field focused."
-        else "No active TV keyboard reported."
+        if (s.ime) stringResource(R.string.text_keyboard_detected)
+        else stringResource(R.string.text_no_keyboard)
     )
     Copy(
-        "Select a field in Samsung Internet first. Some streaming apps use their own keyboard and only accept arrows and OK."
+        stringResource(R.string.text_select_field)
     )
     OutlinedTextField(
         value,
         { if (it.length <= 300) value = it },
         modifier = Modifier.fillMaxWidth(),
-        label = { Text("Text to send") },
+        label = { Text(stringResource(R.string.text_to_send)) },
         maxLines = 4,
         minLines = 2,
         enabled = s.live,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick = { value = "" }, enabled = value.isNotEmpty()) { Text("Clear draft") }
+        TextButton(onClick = { value = "" }, enabled = value.isNotEmpty()) { Text(stringResource(R.string.text_clear_draft)) }
         TextButton(
             onClick = {
                 value = value.dropLast(if (value.lastOrNull()?.isLowSurrogate() == true) 2 else 1)
             },
             enabled = value.isNotEmpty(),
         ) {
-            Text("Backspace draft")
+            Text(stringResource(R.string.text_backspace_draft))
         }
     }
-    Option("Finish TV input after sending", finish) { finish = it }
+    Option(stringResource(R.string.text_finish_after), finish) { finish = it }
     Copy(
-        if (finish) "Ends the TV input session. Use Enter separately if needed."
-        else "Sends text without closing the TV keyboard."
+        if (finish) stringResource(R.string.text_finish_help)
+        else stringResource(R.string.text_keep_open_help)
     )
-    Primary("Send text", value.isNotEmpty() && s.live) {
+    Primary(stringResource(R.string.text_send), value.isNotEmpty() && s.live) {
         remote.send(Command.Type(value, finish))
         value = ""
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Action("Finish input", Modifier.weight(1f)) { remote.send(Command.Finish) }
-        Action("Enter / OK", Modifier.weight(1f)) { remote.send(Command.Button(Key.ENTER)) }
+        Action(stringResource(R.string.text_finish_input), Modifier.weight(1f)) { remote.send(Command.Finish) }
+        Action(stringResource(R.string.text_enter_ok), Modifier.weight(1f)) { remote.send(Command.Button(Key.ENTER)) }
     }
     Copy(
-        "Use Android’s paste menu to paste. Avoid sensitive text. The draft clears when you leave this panel."
+        stringResource(R.string.text_paste_help)
     )
 }
-
-private const val wakeHelp =
-    "On a 2018 Samsung, check Settings → General → Network → Expert Settings → Power On with Mobile. Menu names vary."
 
 @Composable
 fun PowerPanel(s: State, remote: RemoteController, close: () -> Unit, settings: () -> Unit) {
     val tv = s.tv ?: return
     if (s.live) {
         if (s.displayHint.isNotEmpty()) Hint(s.displayHint)
-        Copy("Connected to the remote service. The screen can still be off.")
-        Primary(if (s.wakeGuard) "Waiting for startup…" else "Screen on", !s.wakeGuard) {
+        Copy(stringResource(R.string.power_connected_help))
+        Primary(stringResource(if (s.wakeGuard) R.string.power_waiting_startup else R.string.power_screen_on), !s.wakeGuard) {
             remote.screenOn()
             close()
         }
         Copy(
-            "Screen on sends a single on-only command. The power toggle can switch an already awake TV off."
+            stringResource(R.string.power_screen_on_help)
         )
         OutlinedButton(
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -313,71 +316,75 @@ fun PowerPanel(s: State, remote: RemoteController, close: () -> Unit, settings: 
             },
             enabled = !s.wakeGuard,
         ) {
-            Text("Send power toggle", color = colors.error)
+            Text(stringResource(R.string.power_send_toggle), color = colors.error)
         }
     } else if (s.status in listOf(Status.WAKE, Status.STARTING, Status.PAIR)) {
-        Hint("Waiting for a connection. No second wake request is needed.")
+        Hint(stringResource(R.string.power_waiting_connection))
     } else if (!s.saved || s.status == Status.CHANGED) {
-        Copy("Connect and approve this TV first. Check its identity before trying to wake it.")
+        Copy(stringResource(R.string.power_connect_first))
     } else {
-        Copy(wakeHelp)
-        if (tv.mac.isEmpty()) Copy("Set the active TV MAC address in Settings first.")
+        Copy(stringResource(R.string.wake_help))
+        if (tv.mac.isEmpty()) Copy(stringResource(R.string.power_set_mac))
         else {
             Hint(
-                "Wake via ${tv.networkType.ifBlank { "local network" }} · ${if(tv.manualMac)"manual address" else "detected address"}"
+                stringResource(
+                    R.string.wake_via,
+                    tv.networkType.ifBlank { stringResource(R.string.wake_local_network) },
+                    stringResource(if (tv.manualMac) R.string.wake_manual_address else R.string.wake_detected_address),
+                )
             )
             Copy(
-                "Sends local wake packets, then requests Screen on once after reconnection. Give the TV up to a minute."
+                stringResource(R.string.power_wake_help)
             )
-            Primary("Wake TV") {
+            Primary(stringResource(R.string.power_wake_tv)) {
                 remote.retry(wake = true)
                 close()
             }
         }
-        Item("Wake settings", "Check the TV’s network address", Glyph.SETTINGS, settings)
+        Item(stringResource(R.string.power_wake_settings), stringResource(R.string.power_wake_settings_detail), Glyph.SETTINGS, settings)
     }
 }
 
 @Composable
 fun WakeSettings(tv: Tv, remote: RemoteController) {
-    Eyebrow("Wake-on-LAN")
-    Copy(wakeHelp)
+    Eyebrow(stringResource(R.string.wake_title))
+    Copy(stringResource(R.string.wake_help))
     Copy(
-        "Use the MAC of the active connection. Wi-Fi and Ethernet can have different addresses. Deep standby or Wi-Fi isolation may block wake."
+        stringResource(R.string.wake_mac_help)
     )
-    if (tv.wifiMac.isNotEmpty()) Copy("Wi-Fi  ·  ${tv.wifiMac}")
-    if (tv.wiredMac.isNotEmpty()) Copy("Ethernet  ·  ${tv.wiredMac}")
+    if (tv.wifiMac.isNotEmpty()) Copy(stringResource(R.string.wake_wifi_mac, tv.wifiMac))
+    if (tv.wiredMac.isNotEmpty()) Copy(stringResource(R.string.wake_wired_mac, tv.wiredMac))
     var address by rememberSaveable(tv.mac, tv.manualMac) { mutableStateOf(tv.mac) }
     OutlinedTextField(
         address,
         { if (it.length <= 17) address = it },
-        label = { Text(if (tv.manualMac) "Manual MAC" else "Wake MAC") },
+        label = { Text(stringResource(if (tv.manualMac) R.string.wake_manual_mac else R.string.diag_wake_mac)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
     if (address != tv.mac)
-        Primary("Save override", normalizeMac(address).isNotBlank()) { remote.mac(address) }
-    if (tv.manualMac) TextButton(onClick = { remote.mac("") }) { Text("Use detected address") }
+        Primary(stringResource(R.string.wake_save_override), normalizeMac(address).isNotBlank()) { remote.mac(address) }
+    if (tv.manualMac) TextButton(onClick = { remote.mac("") }) { Text(stringResource(R.string.wake_use_detected)) }
 }
 
 @Composable
 fun Details(s: State, remote: RemoteController) {
     val tv = s.tv ?: return
-    Eyebrow("TV capabilities")
+    Eyebrow(stringResource(R.string.details_title))
     Copy(
-        "Observed means a response was received on this TV. A missing or late response stays unknown."
+        stringResource(R.string.details_observed_help)
     )
     Feature.entries.forEach { feature ->
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(feature.label, Modifier.weight(1f))
+            Text(stringResource(feature.res), Modifier.weight(1f))
             Text(
-                if (feature in tv.evidence) "Observed" else "Unknown",
+                stringResource(if (feature in tv.evidence) R.string.details_observed else R.string.diag_unknown),
                 color = if (feature in tv.evidence) colors.primary else colors.onSurfaceVariant,
             )
         }
     }
     Copy(
-        "Refresh uses the local TV information service. Audio reads volume and mute via unencrypted local UPnP on port 9197."
+        stringResource(R.string.details_refresh_help)
     )
     if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -386,24 +393,36 @@ fun Details(s: State, remote: RemoteController) {
             enabled = s.live && !s.busy,
             modifier = Modifier.weight(1f),
         ) {
-            Text("Refresh TV")
+            Text(stringResource(R.string.details_refresh_tv))
         }
         OutlinedButton(
             onClick = remote::readAudio,
             enabled = s.live && !s.busy,
             modifier = Modifier.weight(1f),
         ) {
-            Text("Read audio")
+            Text(stringResource(R.string.details_read_audio))
         }
     }
     s.audio?.let { audio ->
         Hint(
-            "Volume  ${audio.volume ?: "unknown"}     Mute  ${when(audio.muted){true->"on"
- false->"off"
- else->"unknown"}}"
+            stringResource(
+                R.string.details_audio,
+                audio.volume?.toString() ?: stringResource(R.string.details_unknown),
+                stringResource(
+                    when (audio.muted) {
+                        true -> R.string.details_on
+                        false -> R.string.details_off
+                        else -> R.string.details_unknown
+                    }
+                ),
+            )
         )
     }
     TextButton(onClick = remote::resetEvidence, enabled = !s.busy) {
-        Text("Clear observed capabilities")
+        Text(stringResource(R.string.details_clear))
     }
 }
+
+private const val TAB_TV = "tv"
+private const val TAB_CATALOG = "catalog"
+private const val TAB_ADD = "add"

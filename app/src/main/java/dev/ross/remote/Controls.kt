@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +125,7 @@ fun Action(
     click: () -> Unit,
 ) {
     val input = remember { MutableInteractionSource() }
+    val holdLabel = if (hold != null) stringResource(R.string.ui_hold, label) else null
     val pressed by input.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.91f else 1f, tween(85))
     val haptic = LocalHapticFeedback.current
@@ -157,7 +159,7 @@ fun Action(
                 indication = LocalIndication.current,
                 role = Role.Button,
                 onLongClick = hold,
-                onLongClickLabel = if (hold != null) "Hold $label" else null,
+                onLongClickLabel = holdLabel,
                 onClick = {
                     if (!repeated) {
                         if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
@@ -232,7 +234,7 @@ internal fun Pad(diameter: Dp, send: (Command) -> Unit) {
             .forEach { (a, key, g) ->
                 val vertical = key == Key.UP || key == Key.DOWN
                 Action(
-                    key.label,
+                    key.text(),
                     Modifier.align(a)
                         .size(
                             if (vertical) diameter * .59f else diameter * .25f,
@@ -247,7 +249,7 @@ internal fun Pad(diameter: Dp, send: (Command) -> Unit) {
                 }
             }
         Action(
-            "OK",
+            Key.ENTER.text(),
             Modifier.size(diameter * .415f),
             textSize = 21.sp,
             background = c.primary,
@@ -265,6 +267,7 @@ private fun Touchpad(diameter: Dp, sensitivity: Sensitivity, send: (Command) -> 
     val haptic = LocalHapticFeedback.current
     val vibrate = LocalHaptics.current
     val sendNow by rememberUpdatedState(send)
+    val touchpad = stringResource(R.string.ui_touchpad)
     fun hit(key: Key) {
         if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
         sendNow(Command.Button(key))
@@ -274,7 +277,7 @@ private fun Touchpad(diameter: Dp, sensitivity: Sensitivity, send: (Command) -> 
             .height(diameter)
             .clip(RoundedCornerShape(42.dp))
             .background(c.surfaceVariant)
-            .clickable(onClickLabel = "Select") { hit(Key.ENTER) }
+            .clickable(onClickLabel = stringResource(R.string.ui_select)) { hit(Key.ENTER) }
             .pointerInput(vibrate, sensitivity) {
                 var d = Offset.Zero
                 detectDragGestures(onDragStart = { d = Offset.Zero }) { change, delta ->
@@ -290,7 +293,7 @@ private fun Touchpad(diameter: Dp, sensitivity: Sensitivity, send: (Command) -> 
                     }
                 }
             }
-            .semantics { contentDescription = "Touchpad" },
+            .semantics { contentDescription = touchpad },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -306,7 +309,7 @@ private fun Touchpad(diameter: Dp, sensitivity: Sensitivity, send: (Command) -> 
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             IconLine(Glyph.TOUCH, 32.dp, c.primary)
-            Text("Swipe or tap to select", fontSize = 14.sp)
+            Text(stringResource(R.string.ui_swipe_or_tap), fontSize = 14.sp)
         }
     }
 }
@@ -321,7 +324,7 @@ internal fun Rocker(modifier: Modifier, volume: Boolean, hit: (Key) -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Action(
-            low.label,
+            low.text(),
             Modifier.weight(1f).fillMaxHeight(),
             if (volume) Glyph.MINUS else Glyph.DOWN,
             background = Color.Transparent,
@@ -330,13 +333,13 @@ internal fun Rocker(modifier: Modifier, volume: Boolean, hit: (Key) -> Unit) {
             hit(low)
         }
         Text(
-            if (volume) "VOL" else "CH",
+            stringResource(if (volume) R.string.ui_vol else R.string.ui_ch),
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = colors.onSurfaceVariant,
         )
         Action(
-            high.label,
+            high.text(),
             Modifier.weight(1f).fillMaxHeight(),
             if (volume) Glyph.PLUS else Glyph.UP,
             background = Color.Transparent,
@@ -366,7 +369,7 @@ fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Action(
-                    prefs.shortcut.label,
+                    prefs.shortcut.text(),
                     Modifier.weight(1f),
                     background = Color.Transparent,
                     tint = c.onSurfaceVariant,
@@ -374,7 +377,7 @@ fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
                     key(prefs.shortcut)
                 }
                 Action(
-                    if (prefs.touch) "D-pad" else "Touchpad",
+                    stringResource(if (prefs.touch) R.string.ui_dpad else R.string.ui_touchpad),
                     Modifier.weight(1.2f),
                     background = c.primary.copy(.10f),
                     tint = c.primary,
@@ -382,7 +385,7 @@ fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
                     remote.options(prefs.copy(touch = !prefs.touch))
                 }
                 Action(
-                    "Menu",
+                    Key.MENU.text(),
                     Modifier.weight(1f),
                     background = Color.Transparent,
                     tint = c.onSurfaceVariant,
@@ -393,9 +396,9 @@ fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
             if (prefs.touch) Touchpad(diameter, prefs.sensitivity, remote::send)
             else Pad(diameter, remote::send)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Action("Back", Modifier.weight(1f).height(58.dp), Glyph.RETURN) { key(Key.RETURN) }
+                Action(Key.RETURN.text(), Modifier.weight(1f).height(58.dp), Glyph.RETURN) { key(Key.RETURN) }
                 Action(
-                    "Home",
+                    Key.HOME.text(),
                     Modifier.weight(1f).height(58.dp),
                     Glyph.HOME,
                     background = c.secondaryContainer,
@@ -403,7 +406,7 @@ fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
                 ) {
                     key(Key.HOME)
                 }
-                Action("More", Modifier.weight(1f).height(58.dp), Glyph.MORE) { panel(Panel.MORE) }
+                Action(stringResource(R.string.ui_more), Modifier.weight(1f).height(58.dp), Glyph.MORE) { panel(Panel.MORE) }
             }
             Row(
                 Modifier.fillMaxWidth(),
@@ -411,7 +414,7 @@ fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Rocker(Modifier.weight(1f), true, ::key)
-                Action("Mute", Modifier.size(54.dp), Glyph.MUTE) { key(Key.MUTE) }
+                Action(Key.MUTE.text(), Modifier.size(54.dp), Glyph.MUTE) { key(Key.MUTE) }
                 Rocker(Modifier.weight(1f), false, ::key)
             }
             Row(
@@ -421,7 +424,7 @@ fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
             ) {
                 listOf(Panel.KEYPAD, Panel.MEDIA, Panel.APPS, Panel.TEXT).forEach {
                     Action(
-                        it.name.lowercase().replaceFirstChar(Char::uppercase),
+                        stringResource(it.res),
                         Modifier.weight(1f).height(68.dp),
                         Glyph.valueOf(it.name),
                         true,

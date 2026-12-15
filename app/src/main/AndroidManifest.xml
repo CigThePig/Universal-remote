@@ -20,14 +20,14 @@
         </activity>
         <activity android:name=".CompactActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity="dev.ross.remote.compact"
-            android:launchMode="singleTask" android:label="TV remote" />
+            android:launchMode="singleTask" android:label="@string/tv_remote" />
         <!-- System UI can inspect this before onCreate. Only opted-in shortcuts target it. -->
         <activity android:name=".LockedRemoteActivity" android:exported="false"
             android:showWhenLocked="true" android:excludeFromRecents="true"
             android:taskAffinity="dev.ross.remote.locked" android:launchMode="singleTask"
             android:label="@string/widget_open" />
         <receiver android:name=".QuickReceiver" android:exported="false" />
-        <receiver android:name=".RemoteWidget" android:exported="false" android:label="TV remote">
+        <receiver android:name=".RemoteWidget" android:exported="false" android:label="@string/tv_remote">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_widget" />
         </receiver>
@@ -37,7 +37,7 @@
         </receiver>
         <service android:name=".RemoteTile" android:exported="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            android:icon="@drawable/ic_quick" android:label="TV remote">
+            android:icon="@drawable/ic_quick" android:label="@string/tv_remote">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
     </application>
