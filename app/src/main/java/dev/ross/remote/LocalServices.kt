@@ -42,6 +42,10 @@ internal class LocalServices(
                 require(!tv.plain && tv.pin.isNotEmpty())
                 DeviceTrust(tv.pin).configure(client, tv.ip)
             }
+            // A legacy DIAL server can close an HTTP/1.0 probe without announcing it.
+            // Give each probe and the single launch a fresh socket, never a replay.
+            if (!endpoint.isHttps && endpoint.port == dialPort && endpoint.encodedPath.startsWith("/ws/"))
+                request.header("Connection", "close")
             val call = client.build().newCall(request.url(endpoint).build())
             result.invokeOnCancellation { call.cancel() }
             call.enqueue(

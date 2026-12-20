@@ -258,12 +258,17 @@ class CompatibilityTest {
             val result = client(server).title(tv, NetflixRequest("80057281", route))
             assertEquals(201, result.response)
             assertEquals(AppStatus.RUNNING, result.status)
-            if (route == TitleRoute.DETAILS) assertEquals("GET", server.takeRequest().method)
+            if (route == TitleRoute.DETAILS) {
+                val probe = server.takeRequest()
+                assertEquals("GET", probe.method)
+                assertEquals("close", probe.headers["Connection"])
+            }
             val path = if (route == TitleRoute.WATCH) "/ws/apps/Netflix" else "/ws/app/Netflix"
             for (verb in listOf("GET", "POST", "GET")) {
                 val req = server.takeRequest()
                 assertEquals(verb, req.method)
                 assertEquals(path, req.target)
+                assertEquals("close", req.headers["Connection"])
                 assertNull(req.headers["Authorization"])
                 if (verb == "POST") assertEquals(expected, req.body?.utf8())
             }
