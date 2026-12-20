@@ -1,14 +1,20 @@
-# RC5.2 · One evening, one install
+# RC6 · Try a show
 
-[Download UniversalRemote-0.1.0-rc5.2.apk](https://github.com/CigThePig/Universal-remote/releases/download/v0.1.0-rc5.2/UniversalRemote-0.1.0-rc5.2.apk). Keep RC4 installed. You can keep RC5.1 too. Turn off older remote notifications to avoid duplicates. The public **Universal Remote RC5.2** has its own temporary signature and storage. Approve its pairing once on your home Wi-Fi. If necessary, use RC4 to approve. Turn off temporary install permission afterward.
+Install **UniversalRemote-0.1.0-rc6.apk** from the verified Android build. Keep the paired copy. The side-by-side test package has a new signature and needs separate TV approval. Use the older remote to approve it if needed.
 
-In **Settings → Quick access**, turn on **Allow while locked** and optionally **Phone volume keys in compact remote**. Anyone holding the phone can use enabled TV controls. Leave power off for this comparison. Avoid face or fingerprint unlock during the test.
+1. **With Netflix already on your profile**, tap **Shows** on the bottom bar. Allow the mic and say **“Play Stranger Things on Netflix.”** Confirm **Play on TV** once on trusted home Wi-Fi. Watch what the TV does. The phone can only confirm sending the request.
+2. **Try another show** with “Play Wednesday.” An unambiguous match should go straight to the TV. “Find The Office” should offer years without sending anything.
+3. **From the TV home screen**, ask for the first show again. If Netflix asks who is watching, use the arrows and OK, then **Send again** if needed. Check whether Netflix resumes or opens the title page.
 
-1. **While watching** — tap **Open for this show**. Turn the screen off with the remote still visible. Wake and wait for green **Ready**. Try a volume key as soon as the pad appears, then tap Mute. Before Ready, Android may adjust phone volume. Tap the round pad icon to hide or restore navigation. Close with × or system Back. Check that the phone is still locked and the keys control phone volume again.
-2. **From a normal lock screen** — enable **Add TV Quick app icon**. Hold the Galaxy lock screen, authenticate to edit, tap a corner and look for **TV Quick**. If it says “Unlock required”, skip it. Otherwise save and swipe inward from that corner while locked. In the same editor, check once for the new one-cell **Mute TV** widget. If absent, move on. Optional alternative if you can spare the camera shortcut: Settings → Advanced features → Side button → Double press → Open app → TV Quick.
-3. **One tap** — dismiss RC4’s notification. Enable RC5.2’s **Remote notification**. If your phone offers lock-screen **Cards**, try that style. Can you tap Mute directly without opening the shade? Tap TV to open the compact remote. Expand for navigation. Restore your usual notification style afterward if you prefer.
-4. **Optional** — enable **Offer Device controls** and tap **Add Mute to Device controls**. If ignored, look once under Device control in the quick panel. Try Mute or Pause if available and permitted while locked. Favorites only work with the TV they were added for. Skip this route if it takes more steps.
+If the mic is unavailable, hold **Shows** to type. If speaking and typing reach the same title but neither starts playback, try **Try another method** on that same screen. No reinstall needed.
 
-Turn off any experiments you do not want. Disabling locked use also removes TV Quick and disables the provider. Remove any remaining system favorites or corner assignment in the phone’s editor. Leave device security enabled.
+| Method | What it requests |
+| --- | --- |
+| Play directly | A Netflix watch link over local Wi-Fi |
+| Older Samsung TVs | A numeric title ID over local Wi-Fi |
+| Open title page | A Netflix details link over local Wi-Fi |
+| Paired connection | A watch link over the encrypted Samsung connection |
 
-**Useful feedback** — which route you would keep, whether waking showed the remote, whether a corner asked for authentication, and whether Mute was visible before any swipe. No need to redo the TV feature checklist. If the TV loses approval, unlock and reconnect through the full app.
+The next send saves your method for this TV. In **Shows → Launch method**, choose **Ask before playing again** to reset it. Direct methods vary by firmware and Netflix version. If none works, **Search on TV** can send the name once you have opened a search field. Some apps ignore TV text input.
+
+**Useful feedback** is the exact phrase, the method that worked, and where the TV landed (profile picker, Netflix home, title page, playback or no change). No accounts, PINs, network addresses or repeated power tests needed.

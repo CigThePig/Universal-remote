@@ -58,7 +58,6 @@ private class Picker {
     val listening get() = hearing is Hearing.Listening || hearing is Hearing.Starting
 
     fun edit(text: String = "") {
-
         hearing = Hearing.Idle
         selected = null
         manual = null
@@ -80,6 +79,7 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
     val mic = LocalShowMic.current ?: remember { AndroidShowMic(ctx.applicationContext) }
     val p = remember { Picker() }
     val active = remember { mutableStateOf(true) }
+    var audioSession by remember { mutableIntStateOf(0) }
     val index by produceState<ShowIndex?>(null) { value = OfflineCatalog.load(ctx.applicationContext) }
     var route by remember { mutableStateOf(tv.titleRoute ?: TitleRoute.WATCH) }
     var begin by remember { mutableStateOf(voice) }
@@ -87,14 +87,14 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
     var permissionPending by remember { mutableStateOf(false) }
     var voiceAttempt by remember { mutableLongStateOf(s.attempt) }
     val locked = restricted || ctx.lockedNow
-    val search by produceState<Search?>(null, p.query, index) {
+    val search by key(p.query) { produceState<Search?>(null, index) {
         value = null
         val text = p.query
         if (text.isNotBlank()) {
             delay(90)
             value = withContext(Dispatchers.Default) { index?.find(text) }
         }
-    }
+    } }
     fun valid(): Boolean {
         val now = remote.state.value
         return active.value && life.currentState == Lifecycle.State.RESUMED && now.permission &&
@@ -104,6 +104,7 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
     }
     fun stopVoice() {
         begin = false
+        audioSession++
         mic.cancel()
         p.hearing = Hearing.Idle
     }
@@ -140,6 +141,7 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
         if (!begin || !resumed || permissionPending) return@LaunchedEffect
         begin = false
         if (!valid()) return@LaunchedEffect
+        if (!tv.quickEligible() || locked && tv.titleRoute == null) return@LaunchedEffect
         if (!mic.supported) {
             p.hearing = Hearing.Problem(R.string.shows_no_engine)
         } else if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED &&
@@ -151,7 +153,8 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
             }
         } else {
             voiceAttempt = remote.state.value.attempt
-            mic.listen { if (valid()) p.hearing = it }
+            val epoch = ++audioSession
+            mic.listen { if (epoch == audioSession && valid()) p.hearing = it }
         }
     }
     LaunchedEffect(p.listening) {
@@ -228,7 +231,10 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
     LaunchedEffect(final, index) {
         val result = final ?: return@LaunchedEffect
         val library = index ?: return@LaunchedEffect
-        if (!valid() || voiceAttempt != remote.state.value.attempt) return@LaunchedEffect
+        if (!valid() || voiceAttempt != remote.state.value.attempt) {
+            p.hearing = Hearing.Problem(R.string.shows_disconnected)
+            return@LaunchedEffect
+        }
         when (val action = spoken(result.words.first())) {
             Spoken.Cancel -> dismiss()
             Spoken.Incomplete -> p.hearing = Hearing.Problem(R.string.shows_no_match)
@@ -296,6 +302,7 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
                             Text(stringResource(method.label), fontWeight = FontWeight.Medium)
                         }
                     }
+                    Copy(stringResource(R.string.shows_save_method))
                     Copy(stringResource(if (route == TitleRoute.PAIRED) R.string.shows_paired_intro else R.string.shows_wifi))
                     if (picked != null) Primary(stringResource(R.string.shows_go)) { send(picked, route) }
                     else TextButton(onClick = { p.methods = false }) { Text(stringResource(R.string.shows_back)) }
@@ -350,8 +357,8 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
                                 Text(stringResource(R.string.shows_search))
                             }
                         }
-                        TextButton(onClick = { p.edit() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                            Text(stringResource(R.string.shows_another))
+                        TextButton(onClick = { p.edit(p.query) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                            Text(stringResource(R.string.shows_back))
                         }
                     }
                 }
@@ -360,7 +367,14 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
                     if (p.query.isBlank() && p.opened == null) VoiceHero(p.hearing)
                     val problem = p.hearing as? Hearing.Problem
                     if (problem != null) {
-                        Copy(stringResource(problem.message))
+                        val needsUnlock = locked && problem.message != R.string.shows_no_match
+                        Copy(stringResource(if (needsUnlock) R.string.shows_unlock else problem.message))
+                        if (!locked && problem.message == R.string.shows_language && mic is AndroidShowMic &&
+                            android.os.Build.VERSION.SDK_INT >= 33) TextButton(onClick = {
+                            if (valid()) p.hearing = Hearing.Problem(
+                                if (mic.requestEnglish()) R.string.shows_download_requested else R.string.shows_language
+                            )
+                        }) { Text(stringResource(R.string.shows_download)) }
                         if (!locked && problem.message == R.string.shows_denied) TextButton(onClick = {
                             ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${ctx.packageName}".toUri()))
                         }) { Text(stringResource(R.string.shows_permission)) }
@@ -375,7 +389,8 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
                             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                             leadingIcon = { IconLine(Glyph.FIND, 21.dp, colors.onSurfaceVariant) },
                             trailingIcon = if (p.query.isEmpty()) null else ({
-                                IconButton(onClick = { p.edit() }, modifier = Modifier.semantics { contentDescription = ctx.getString(R.string.shows_clear) }) {
+                                val clearLabel = stringResource(R.string.shows_clear)
+                                IconButton(onClick = { p.edit() }, modifier = Modifier.semantics { contentDescription = clearLabel }) {
                                     IconLine(Glyph.CLOSE, 19.dp)
                                 }
                             })
@@ -394,7 +409,7 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
                             if (tv.titleRoute == route && s.live) send(show, route)
                         }) { p.manual = catalog.first() }
                     } else if (!p.listening) Copy(stringResource(R.string.shows_how))
-                    if (!locked && tv.titleRoute != null && !p.listening)
+                    if (!locked && tv.titleRoute != null && !p.listening && p.query.isBlank())
                         TextButton(onClick = { p.methods = true }) { Text(stringResource(R.string.shows_methods)) }
                 }
             }
@@ -426,6 +441,7 @@ private fun VoiceHero(state: Hearing) {
         Text(input?.words?.takeIf { it.isNotBlank() } ?: stringResource(when (state) {
             is Hearing.Starting -> R.string.shows_starting
             is Hearing.Listening -> R.string.shows_listening
+            is Hearing.Final -> R.string.shows_matching
             else -> R.string.shows_prompt
         }), fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 25.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,

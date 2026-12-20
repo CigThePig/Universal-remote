@@ -46,6 +46,16 @@ class ShowSearchTest {
         assertEquals("80234304", index.find("The Queen's Gambit").exact?.id)
     }
 
+    @Test fun prepositionsInsideATitleArePreserved() {
+        val result = spoken("Play The Man in the High Castle on Prime Video") as Spoken.Title
+        assertEquals("The Man in the High Castle", result.text)
+        assertEquals("Prime Video", result.app.name)
+        val explicit = spoken("Turn on the TV and play Stranger Things, on Netflix please") as Spoken.Title
+        assertEquals("Stranger Things", explicit.text)
+        assertTrue(explicit.play)
+        assertNull(autoMatch(index, explicit, listOf("play stranger wings"), .9f))
+    }
+
     @Test fun linksOnlySupplyIds() {
         assertEquals("81231974", index.find("https://www.netflix.com/ca/title/81231974?s=1").exact?.id)
         assertEquals("12345678", index.find("https://netflix.com/watch/12345678").exact?.id)

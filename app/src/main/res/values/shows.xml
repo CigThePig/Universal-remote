@@ -50,7 +50,7 @@
     <string name="shows_classic">Older Samsung TVs</string>
     <string name="shows_paired">Paired connection</string>
     <string name="shows_reset">Ask before playing again</string>
-    <string name="shows_another">Find another show</string>
+    <string name="shows_save_method">Your next send saves this method for this TV.</string>
     <string name="shows_back">Back to results</string>
     <string name="shows_go">Try this method</string>
     <string name="shows_unlock">Unlock to set up the mic or change launch methods.</string>
@@ -59,4 +59,7 @@
     <string name="shows_destination">Watch on TV</string>
     <string name="shows_only_paired">Pair over the secure connection to send a title.</string>
     <string name="shows_how">Say “Play” and the title for an exact match. Say “Find” to choose from results.</string>
+    <string name="shows_download">Get offline English</string>
+    <string name="shows_download_requested">English speech pack requested. Try the mic again after Android finishes the download.</string>
+    <string name="shows_matching">Finding a match…</string>
 </resources>

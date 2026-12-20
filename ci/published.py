@@ -1,5 +1,6 @@
 """Black-box test of the signed APK on the throwaway Actions emulator only."""
 from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,31 @@ PKG = "dev.ross.remote.rc6" if os.environ.get("SIDE_BY_SIDE") == "true" else "de
 OUT = Path("network")
 TOKEN = secrets.token_hex(12)
 events = Queue()
+
+
+class Netflix(BaseHTTPRequestHandler):
+    """Test fixture on the emulator's host. No streaming or real Netflix account."""
+    calls = []
+
+    def respond(self, code, body=b""):
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.calls.append(("GET", self.path))
+        # Simulate a TV exposing only the older, singular endpoint.
+        if self.path == "/ws/app/Netflix":
+            self.respond(200, b"<service><name>Netflix</name><state>running</state></service>")
+        else:
+            self.respond(404)
+
+    def do_POST(self):
+        payload = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        assert not self.headers.get("Authorization") and TOKEN not in payload
+        self.calls.append(("POST", self.path, payload))
+        self.respond(201)
 
 
 def probe(ws, request):
@@ -78,6 +104,8 @@ def position(label, switch=False):
         for n in nodes:
             if n.get("package") != PKG or label not in [*n.get("text", "").splitlines(), n.get("content-desc"), n.get("class")]:
                 continue
+            if label == "Stranger Things" and n.get("class") == "android.widget.EditText":
+                continue
             x, y = center(n)
             if not switch:
                 return x, y
@@ -118,6 +146,32 @@ def focus():
     return PKG in line and "LockedRemoteActivity" in line
 
 
+def check_title():
+    # Long press for keyboard search. Exercise the same picker and actual APK transport
+    # without depending on a microphone model being present on the CI image.
+    x, y = position("Shows")
+    shell("input", "swipe", x, y, x, y, 850)
+    tap("android.widget.EditText")
+    sleep(.65)
+    shell("input text Stranger%sThings")
+    sleep(1)
+    if "mInputShown=true" in shell("dumpsys input_method"):
+        shell("input keyevent BACK")
+    shot("05-search")
+    tap("Stranger Things")
+    shot("06-confirm")
+    assert not Netflix.calls, Netflix.calls
+    tap("Play on TV")
+    position("Send again")
+    shot("07-title")
+    expected = [("GET", "/ws/apps/Netflix"), ("GET", "/ws/app/Netflix"),
+                ("POST", "/ws/app/Netflix", "m=https://www.netflix.com/watch/80057281&source_type=4"),
+                ("GET", "/ws/app/Netflix")]
+    assert Netflix.calls == expected, Netflix.calls
+    log("Netflix fixture verified one title POST and the expected read-only probes")
+    tap("Close")
+
+
 def exercise():
     adb("install", "published.apk")
     shell("pm grant", PKG, "android.permission.ACCESS_LOCAL_NETWORK")
@@ -132,6 +186,12 @@ def exercise():
         shell("input keyevent BACK")
     tap("Connect")
     expect("pair")
+    with ThreadingHTTPServer(("127.0.0.1", 8080), Netflix) as dial:
+        Thread(target=dial.serve_forever, daemon=True).start()
+        try:
+            check_title()
+        finally:
+            dial.shutdown()
     tap("Settings")
     tap("Quick access")
     tap("Allow while locked", switch=True)

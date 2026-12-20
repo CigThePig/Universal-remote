@@ -2,11 +2,20 @@
 
 A native Android remote for Samsung TVs on a home network. No sign-in, ads, analytics, subscriptions or cloud relay. This test build targets the Tizen WebSocket family, generally 2016 and newer. Older PIN-pairing sets and pre-Tizen protocols are outside this build.
 
-**Android 8.0+ · target Android 17 · `dev.ross.remote` · 0.1.0-rc5.2**
+**Android 8.0+ · target Android 17 · `dev.ross.remote` · 0.1.0-rc6**
 
-[Download RC5.2](https://github.com/CigThePig/Universal-remote/releases/download/v0.1.0-rc5.2/UniversalRemote-0.1.0-rc5.2.apk) · [Install and try it](TESTING.md) · [Screens and recordings](https://github.com/CigThePig/Universal-remote/releases/tag/v0.1.0-rc5.2) · [Signing](SIGNING.md)
+[Install and try RC6](TESTING.md) · [Android builds](https://github.com/CigThePig/Universal-remote/actions/workflows/android.yml) · [Signing](SIGNING.md)
 
-**Keep RC4 installed.** The public test build uses `dev.ross.remote.rc52` for side-by-side installation. It needs a separate pairing. Local and owner-signed builds keep the original package.
+## Shows
+
+Tap **Shows** to speak, or hold it to type without giving microphone permission. Say **“Play Stranger Things on Netflix”**, **“Find The Office”** or **“Open YouTube”**. The English commands are fixed. No voice profiles, personalized phrases, wake word or recurring recorder.
+
+* **Play** requests a unique exact Netflix match after a one-time choice for this TV. **Find**, a bare title or a close match shows choices. Add a year to distinguish remakes. Netflix decides availability and resume position. For a missing title, paste its full Netflix link or use **Search on TV** with the search field selected.
+* **Voice** uses [Android’s on-device recognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer#createOnDeviceSpeechRecognizer(android.content.Context)) on Android 12+ when installed. This build won't substitute a network recognizer. Typing works on older Android releases too. The app neither stores speech or search history nor includes them in diagnostics.
+* **Local matching** uses 30,401 English title records bundled in the APK. The [Wikidata snapshot](NOTICE.md) includes titles from other countries and expired licenses. The phone does not contact Netflix or a metadata service to search. Streaming on the TV still needs internet.
+* **Playback** needs a paired secure TV session. The default method sends an unencrypted Netflix ID on the home LAN via DIAL. The paired method uses a link inside the existing encrypted channel. See [the launch options and test sequence](TESTING.md). A positive transport response cannot verify playback. The remote never guesses a profile, enters a PIN or chooses the first search result for you.
+* **Locked access** requires separate consent under **Quick access**. Set up voice and a launch method on the full remote first. Locked controls cannot edit the launch method or send arbitrary keyboard text. Anyone holding the phone can use enabled controls.
+* **Other services** support app launch and assisted TV search where the TV accepts text. Specific episode selection, watch history and cross-service availability are outside this build.
 
 ## Everyday controls
 

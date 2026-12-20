@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
+import java.util.Locale
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.compose.runtime.*
@@ -55,6 +56,25 @@ internal class AndroidShowMic(private val context: Context) : ShowMic {
         runCatching { old.destroy() }
     }
 
+    private fun speechIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        val language = Locale.getDefault().takeIf { it.language == "en" } ?: Locale.US
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.toLanguageTag())
+    }
+
+    fun requestEnglish(): Boolean {
+        if (!supported || Build.VERSION.SDK_INT < 33) return false
+        cancel()
+        return runCatching {
+            val engine = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            current = engine
+            engine.triggerModelDownload(speechIntent())
+        }.isSuccess
+    }
+
     override fun listen(emit: (Hearing) -> Unit) {
         cancel()
         if (!supported || Build.VERSION.SDK_INT < 31) {
@@ -103,12 +123,7 @@ internal class AndroidShowMic(private val context: Context) : ShowMic {
                     else -> R.string.shows_mic_error
                 }))
             })
-            session.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            })
+            session.startListening(speechIntent())
         } catch (_: RuntimeException) {
             cancel()
             emit(Hearing.Problem(R.string.shows_mic_error))

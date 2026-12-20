@@ -179,7 +179,8 @@ class RemoteUiTest {
         tap("Shows")
         waitText("Play Stranger Things")
         rule.runOnIdle { checkNotNull(hear)(Hearing.Final(listOf("Find The Office"), .95f)) }
-        waitText("The Office")
+        waitText("Series  ·  2001")
+        waitText("Series  ·  2005")
         shot("05d-results")
         rule.runOnIdle {
             Assert.assertEquals("80057281", links.single().id)
@@ -192,6 +193,14 @@ class RemoteUiTest {
         waitText("Send again")
         rule.runOnIdle { Assert.assertEquals(listOf("80057281", "81231974"), links.map { it.id }) }
         button("Close")
+        tap("Shows")
+        waitText("Play Stranger Things")
+        val stale = checkNotNull(hear)
+        button("Cancel listening")
+        rule.runOnIdle { stale(Hearing.Final(listOf("Play Wednesday"), .99f)) }
+        waitText("What would you like to watch?")
+        button("Close")
+        rule.runOnIdle { Assert.assertEquals(2, links.size) }
         button("Up")
         button("Volume up")
         tap("Touchpad")

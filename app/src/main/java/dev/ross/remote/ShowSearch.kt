@@ -51,13 +51,14 @@ internal class ShowIndex(private val shows: List<Show>) {
         val q = fold(input)
         if (q.isEmpty()) return Search(emptyList())
         val condensed = q.replace(" ", "")
+        val withArticle = "the $q"
         val year = q.substringAfterLast(' ').takeIf { it.length == 4 && (it.toIntOrNull() ?: 0) in 1900..2099 && it != q }
         val base = if (year == null) q else q.substringBeforeLast(' ')
         val hits = ArrayList<Pair<Int, Show>>()
         for (show in shows) {
             val rank = when {
                 show.key == q || (year == show.year && base == show.key) -> 0
-                show.compact == condensed || show.key == "the $q" -> 1
+                show.compact == condensed || show.key == withArticle -> 1
                 show.key.startsWith(q) -> 2
                 q.length < 2 -> continue
                 show.key.contains(q) -> 3
@@ -104,19 +105,23 @@ private val keys = mapOf("pause" to Key.PAUSE, "pause tv" to Key.PAUSE, "play" t
     "volume up" to Key.VOLUP, "volume down" to Key.VOLDOWN, "go home" to Key.HOME,
     "go back" to Key.RETURN, "rewind" to Key.REWIND, "fast forward" to Key.FF)
 private val prefix = Regex("""^(?:(?:can|could|would) you )?(?:please )?(continue watching|resume watching|start playing|put on|play|watch|resume|start|find|search for|look up|show me|open|launch)\s+""", RegexOption.IGNORE_CASE)
-private val requestSuffix = Regex("""\s+(?:on|in|from)\s+([\p{L}+ ]+)$""", RegexOption.IGNORE_CASE)
+private val requestSuffix = Regex(
+    """[, ]+(?:on|in|from) +(${services.keys.joinToString("|") { Regex.escape(it) }})$""",
+    RegexOption.IGNORE_CASE,
+)
 private val episode = Regex("""\b(?:season|episode)\s+(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)\b|\bnext episode\b""", RegexOption.IGNORE_CASE)
 
 internal fun spoken(raw: String): Spoken {
     val words = raw.take(256).trim().trimEnd('.', '?', '!').replace(Regex("\\s+"), " ")
-        .replace(Regex(" please$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex(",? please$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("^turn on (?:the )?(?:tv|television) and ", RegexOption.IGNORE_CASE), "")
     val lower = words.lowercase(Locale.ROOT)
     if (lower in listOf("cancel", "never mind", "nevermind")) return Spoken.Cancel
     keys[lower]?.let { return Spoken.Press(it) }
     val verb = prefix.find(words)
     var name = words.drop(verb?.value?.length ?: 0)
     services[name.lowercase(Locale.ROOT)]?.let { return Spoken.Open(it) }
-    val suffix = requestSuffix.findAll(name).lastOrNull()
+    val suffix = requestSuffix.find(name)
     val service = suffix?.let { services[it.groupValues[1].lowercase(Locale.ROOT)] }
     if (suffix != null && service != null) name = name.take(suffix.range.first).trim()
     if (name.isBlank() || lower in listOf("put on", "find", "watch", "search for", "open", "continue watching"))
@@ -135,7 +140,7 @@ internal fun autoMatch(index: ShowIndex, speech: Spoken.Title, alternatives: Lis
         val candidate = spoken(other)
         if (candidate !is Spoken.Title || candidate.app != speech.app || !candidate.play) return null
         val different = index.find(candidate.text).exact
-        if (different != null && different.id != exact.id) return null
+        if (different?.id != exact.id && fold(candidate.text) != fold(speech.text)) return null
     }
     return exact
 }
