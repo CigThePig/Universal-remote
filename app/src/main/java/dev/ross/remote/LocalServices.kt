@@ -93,6 +93,36 @@ internal class LocalServices(
                         .addPathSegment(requireNotNull(dialName(id)))
                 else -> error("WebSocket launch requested on REST")
             }.build()
+        return submit(tv, id, method, launch, endpoint, "")
+    }
+
+    // Check only the two known paths on the paired host. Never follow a TV-provided URL.
+    // Some sets implement POST but not GET. A tap can cause at most one launch.
+    suspend fun title(tv: Tv, request: NetflixRequest): AppResult {
+        require(request.route != TitleRoute.PAIRED)
+        val id = catalog.first().id
+        val paths = listOf("ws/apps/Netflix", "ws/app/Netflix").map {
+            url(tv, dialPort).addPathSegments(it).build()
+        }
+        val preferred = if (request.route == TitleRoute.CLASSIC) paths.reversed() else paths
+        var fallback: HttpUrl? = null
+        for (endpoint in preferred) {
+            val result = exchange(tv, endpoint, Request.Builder())
+            currentCoroutineContext().ensureActive()
+            if (result.status == 401 || result.status == 403) return AppResult(result.status, AppStatus.DENIED)
+            if (result.status == 200 && parseStatus(id, Method.DIAL, result.body) != AppStatus.UNKNOWN)
+                return submit(tv, id, Method.DIAL, true, endpoint, request.payload)
+            if (result.status == 405 && fallback == null) fallback = endpoint
+            if (result.status == null) return AppResult(null, AppStatus.UNKNOWN)
+        }
+        return if (fallback != null) submit(tv, id, Method.DIAL, true, fallback, request.payload)
+        else AppResult(null, AppStatus.UNSUPPORTED)
+    }
+
+    private suspend fun submit(
+        tv: Tv, id: String, method: Method, launch: Boolean, endpoint: HttpUrl, payload: String
+    ): AppResult {
+        currentCoroutineContext().ensureActive()
         fun outcome(code: Int?) =
             when (code) {
                 401,
@@ -106,7 +136,7 @@ internal class LocalServices(
         if (launch) {
             val type =
                 if (method == Method.DIAL) "text/plain; charset=utf-8".toMediaType() else null
-            val body = "".toRequestBody(type)
+            val body = payload.toRequestBody(type)
             // Prevent automatic replay on a 503 with Retry-After: 0.
             val once =
                 object : RequestBody() {

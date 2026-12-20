@@ -242,4 +242,43 @@ class CompatibilityTest {
         assertTrue(report.contains("App list response"))
         assertTrue(report.contains("Navigation = Passed"))
     }
+
+    @Test fun titlesUseOneWriteOnTheRecognizedPathOnly() = runBlocking {
+        val xml = "<service><name>Netflix</name><state>running</state></service>"
+        for ((route, expected) in listOf(
+            TitleRoute.WATCH to "m=https://www.netflix.com/watch/80057281&source_type=4",
+            TitleRoute.DETAILS to "m=https://www.netflix.com/title/80057281&source_type=4",
+            TitleRoute.CLASSIC to "v=80057281"
+        )) MockWebServer().use { server ->
+            server.start()
+            if (route == TitleRoute.DETAILS) server.enqueue(MockResponse.Builder().code(404).build())
+            server.enqueue(MockResponse.Builder().body(xml).build())
+            server.enqueue(MockResponse.Builder().code(201).build())
+            server.enqueue(MockResponse.Builder().body(xml).build())
+            val result = client(server).title(tv, NetflixRequest("80057281", route))
+            assertEquals(201, result.response)
+            assertEquals(AppStatus.RUNNING, result.status)
+            if (route == TitleRoute.DETAILS) assertEquals("GET", server.takeRequest().method)
+            val path = if (route == TitleRoute.WATCH) "/ws/apps/Netflix" else "/ws/app/Netflix"
+            for (verb in listOf("GET", "POST", "GET")) {
+                val req = server.takeRequest()
+                assertEquals(verb, req.method)
+                assertEquals(path, req.target)
+                assertNull(req.headers["Authorization"])
+                if (verb == "POST") assertEquals(expected, req.body?.utf8())
+            }
+        }
+    }
+
+    @Test fun refusedOrAmbiguousLaunchNeverReplays() = runBlocking {
+        for (code in listOf(403, 307, 503)) MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().code(405).build())
+            server.enqueue(MockResponse.Builder().code(404).build())
+            server.enqueue(MockResponse.Builder().code(code).addHeader("Retry-After", "0").build())
+            val result = client(server).title(tv, NetflixRequest("80057281", TitleRoute.WATCH))
+            assertEquals(code, result.response)
+            assertEquals(3, server.requestCount)
+        }
+    }
 }

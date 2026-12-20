@@ -77,6 +77,7 @@ data class Tv(
     val evidence: Set<Feature> = emptySet(),
     val reported: ReportedPower = ReportedPower.Unknown,
     val routes: Map<String, Method> = emptyMap(),
+    val titleRoute: TitleRoute? = null,
 )
 
 data class AppLink(val id: String, val name: String, val deep: Boolean = true)
@@ -86,7 +87,9 @@ sealed interface Command {
 
     data object Apps : Command
 
-    data class Launch(val app: AppLink) : Command
+    data class Launch(val app: AppLink, val show: NetflixRequest? = null) : Command {
+        init { require(show == null || (show.route == TitleRoute.PAIRED && dialName(app.id) == "Netflix" && app.deep)) }
+    }
 
     class Type(val text: String, val finish: Boolean = true) : Command
 
@@ -265,7 +268,7 @@ object Samsung {
                         "data",
                         JSONObject()
                             .put("appId", command.app.id)
-                            .put("metaTag", "")
+                            .put("metaTag", command.show?.payload.orEmpty())
                             .put(
                                 "action_type",
                                 if (command.app.deep) "DEEP_LINK" else "NATIVE_LAUNCH",

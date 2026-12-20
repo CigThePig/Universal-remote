@@ -323,6 +323,43 @@ class RemoteController(
         )
     }
 
+    // Consent and the working method belong to this TV. No query or title is saved.
+    internal fun titleMethod(shown: Tv, route: TitleRoute?) {
+        val tv = s.tv ?: return
+        if (!s.saved || tv.id != shown.id || tv.pin != shown.pin || !tv.quickEligible()) return
+        update(tv.copy(titleRoute = route))
+    }
+
+    internal fun showRequest(shown: Tv, attempt: Long, request: NetflixRequest, done: (AppResult) -> Unit): Boolean {
+        val tv = s.tv ?: return false
+        if (!active || !s.live || !s.permission || !s.saved || s.busy || !tv.quickEligible() ||
+            s.attempt != attempt || tv.id != shown.id || tv.pin != shown.pin ||
+            tv.titleRoute != request.route) return false
+        val now = clock()
+        if (lastLaunch != 0L && now - lastLaunch in 0..1_500_000_000L) return false
+        lastLaunch = now
+        clearAppMessage()
+        if (request.route == TitleRoute.PAIRED) {
+            val app = (s.apps.orEmpty() + tv.favorites).firstOrNull { dialName(it.id) == "Netflix" }
+                ?: catalog.first()
+            if (!enqueue(Command.Launch(app.copy(deep = true), request))) return false
+            log("Shows · paired link queued")
+            done(AppResult(null, AppStatus.UNKNOWN, true))
+        } else {
+            log("Shows · ${request.route.name} requested")
+            this.request { current ->
+                val result = try {
+                    provider.title(current, request)
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { AppResult(null, AppStatus.UNKNOWN) }
+                currentCoroutineContext().ensureActive()
+                log("Shows · ${result.response ?: "No reply"} · ${result.status.name}")
+                if (s.live && s.attempt == attempt && s.tv?.id == tv.id) done(result)
+            }
+        }
+        return true
+    }
+
     fun launchApp(app: AppLink) {
         val tv = s.tv ?: return
         if (!s.live) { notice(t(R.string.ctl_connect_first_tv)); return }
@@ -645,7 +682,7 @@ class RemoteController(
                                         attempts = 0
                                     }
                                     if (tv.pin != signal.pin) storedToken = null
-                                    tv = tv.copy(pin = signal.pin)
+                                    tv = tv.copy(pin = signal.pin, titleRoute = tv.titleRoute.takeIf { tv.pin == signal.pin })
                                     var savedToken = token != null && token == storedToken
                                     if (!signal.token.isNullOrEmpty()) {
                                         token = signal.token

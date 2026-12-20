@@ -474,4 +474,25 @@ class ControllerTest {
         runCurrent()
         assertTrue(remote.state.value.attempt > active)
     }
+
+    @Test fun showLaunchIsBoundToConsentAndCurrentConnection() = runTest {
+        val remote = start()
+        val saved = remote.state.value.tv!!
+        val attempt = remote.state.value.attempt
+        val request = NetflixRequest("80057281", TitleRoute.PAIRED)
+        fun launch(shown: Tv = saved) = remote.showRequest(shown, attempt, request) {}
+        assertFalse(launch())
+        remote.titleMethod(saved, TitleRoute.PAIRED)
+        assertFalse(launch(other))
+        assertTrue(launch())
+        assertFalse(launch())
+        runCurrent()
+        assertEquals(request, (calls.single().second as Command.Launch).show)
+        assertFalse(remote.state.value.report("1", "17", "test").contains(request.id))
+        remote.background()
+        remote.foreground(true, "Wi-Fi", 1L)
+        runCurrent()
+        assertFalse(launch())
+        assertEquals(1, calls.size)
+    }
 }

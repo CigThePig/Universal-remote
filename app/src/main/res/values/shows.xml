@@ -1,0 +1,4 @@
+<resources>
+    <string name="locked_shows">Shows on the lock screen</string>
+    <string name="locked_shows_help">Anyone holding your phone can use the mic and launch titles. Set up Shows in the full remote first.</string>
+</resources>

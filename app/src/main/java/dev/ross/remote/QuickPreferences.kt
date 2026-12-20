@@ -27,13 +27,13 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
     if (!ready) {
         Copy(stringResource(R.string.quick_connect_first))
         if (p.locked || p.notification) Primary(stringResource(R.string.quick_disable_all)) {
-            remote.options(p.copy(locked=false, lockedPower=false, lockedVolumeKeys=false, shortcutIcon=false, deviceControls=false, notification=false))
+            remote.options(p.copy(locked=false, lockedPower=false, lockedShows=false, lockedVolumeKeys=false, shortcutIcon=false, deviceControls=false, notification=false))
         }
         return
     }
     Eyebrow(stringResource(R.string.quick_lock_screen))
     Option(stringResource(R.string.quick_allow_locked), p.locked) {
-        remote.options(p.copy(locked=it, lockedPower=false, lockedVolumeKeys=false, shortcutIcon=false, deviceControls=false))
+        remote.options(p.copy(locked=it, lockedPower=false, lockedShows=false, lockedVolumeKeys=false, shortcutIcon=false, deviceControls=false))
     }
     Copy(stringResource(R.string.quick_locked_warning))
     if (p.locked) {
@@ -44,6 +44,8 @@ internal fun QuickPreferences(s: State, remote: RemoteController) {
             remote.options(p.copy(lockedVolumeKeys=it))
         }
         Copy(stringResource(R.string.quick_locked_volume_help))
+        Option(stringResource(R.string.locked_shows), p.lockedShows) { remote.options(p.copy(lockedShows=it)) }
+        Copy(stringResource(R.string.locked_shows_help))
         Eyebrow(stringResource(R.string.experiments))
         Option(stringResource(R.string.shortcut_option), p.shortcutIcon) {
             remote.options(p.copy(shortcutIcon=it))

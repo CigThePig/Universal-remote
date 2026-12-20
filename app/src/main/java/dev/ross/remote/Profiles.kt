@@ -32,6 +32,7 @@ data class Preferences(
     val lockedVolumeKeys: Boolean = false,
     val shortcutIcon: Boolean = false,
     val deviceControls: Boolean = false,
+    val lockedShows: Boolean = false,
 )
 
 data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Preferences()) {
@@ -41,6 +42,7 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
         JSONObject()
             .put("theme", prefs.appearance.name)
             .put("locked", prefs.locked)
+            .put("lockedShows", prefs.locked && prefs.lockedShows)
             .put("lockedPower", prefs.lockedPower)
             .put("lockedVolume", prefs.lockedVolumeKeys)
             .put("shortcutIcon", prefs.shortcutIcon)
@@ -62,6 +64,7 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                                 .put("ip", t.ip)
                                 .put("id", t.id)
                                 .put("name", t.name)
+                                .put("titleRoute", t.titleRoute?.name)
                                 .put("model", t.model)
                                 .put("firmware", t.firmware)
                                 .put("mac", t.mac)
@@ -116,6 +119,7 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                     data.optBoolean("lockedVolume", d.lockedVolumeKeys),
                     data.optBoolean("shortcutIcon", false),
                     data.optBoolean("deviceControls", false),
+                    data.optBoolean("locked", false) && data.optBoolean("lockedShows", false),
                 )
             val devices = data.optJSONArray("devices") ?: JSONArray()
             val tvs =
@@ -157,6 +161,7 @@ data class Profiles(val TVs: List<Tv> = emptyList(), val prefs: Preferences = Pr
                     results.optString(it)
                 },
                 networkType = o.optString("network"),
+                titleRoute = TitleRoute.entries.find { it.name == o.optString("titleRoute") },
                 routes = o.optJSONObject("routes")?.let { routes ->
                     routes.keys().asSequence().filter(::validAppId).take(80).mapNotNull { app ->
                         Method.entries.find { it.name == routes.optString(app) }?.let { app to it }

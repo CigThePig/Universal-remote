@@ -26,6 +26,8 @@ interface Provider {
     suspend fun app(tv: Tv, id: String, method: Method, launch: Boolean): AppResult =
         AppResult(null, AppStatus.UNKNOWN)
 
+    suspend fun title(tv: Tv, request: NetflixRequest): AppResult = AppResult(null, AppStatus.UNKNOWN)
+
     suspend fun audio(tv: Tv): AudioState = AudioState(null, null)
 }
 
@@ -149,6 +151,8 @@ internal constructor(
             .build()
 
     private val services = LocalServices(base, permitted, plainPort, tlsPort)
+
+    override suspend fun title(tv: Tv, request: NetflixRequest) = services.title(tv, request)
 
     override suspend fun app(tv: Tv, id: String, method: Method, launch: Boolean) =
         services.app(tv, id, method, launch)

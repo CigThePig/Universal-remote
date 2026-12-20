@@ -8,3 +8,4 @@ local.properties
 *.jks
 *.apk
 *.hprof
+__pycache__/
