@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir package
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          apk="package/UniversalRemote-0.1.0-rc5.2.apk"
+          apk="package/UniversalRemote-0.1.0-rc6.apk"
           # A private, job-local test identity. Household builds are signed separately.
           export TEMP_PASS="$(openssl rand -hex 32)"
           keystore="$RUNNER_TEMP/test.p12"
@@ -71,11 +71,11 @@ jobs:
           "$tools/aapt" dump badging "$apk" > /tmp/badging
           grep -E "^package:|sdkVersion|targetSdkVersion|uses-permission:" /tmp/badging
           pkg=dev.ross.remote
-          if [[ "$SIDE_BY_SIDE" == true ]]; then pkg+=.rc52; fi
+          if [[ "$SIDE_BY_SIDE" == true ]]; then pkg+=.rc6; fi
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > /tmp/manifest
           grep -F 'android.permission.BIND_CONTROLS' /tmp/manifest
           grep -F 'dev.ross.remote.TvShortcut' /tmp/manifest
-          grep -Fq "name='$pkg' versionCode='7' versionName='0.1.0-rc5.2'" /tmp/badging
+          grep -Fq "name='$pkg' versionCode='8' versionName='0.1.0-rc6'" /tmp/badging
           ! grep -q 'application-debuggable' /tmp/badging || exit 1
           unzip -p "$apk" 'classes*.dex' | strings > /tmp/code
           grep -F "${GITHUB_SHA:0:12}" /tmp/code
@@ -87,7 +87,7 @@ jobs:
           echo "$GITHUB_SHA  run $GITHUB_RUN_ID" > revision.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: UniversalRemote-0.1.0-rc5.2
+          name: UniversalRemote-0.1.0-rc6
           path: package/
       - name: Enable emulator acceleration
         run: |
@@ -131,7 +131,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: UniversalRemote-0.1.0-rc5.2
+          name: UniversalRemote-0.1.0-rc6
           path: tested
       - name: Check candidate
         working-directory: tested
@@ -151,7 +151,7 @@ jobs:
           unset KEYSTORE
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           mkdir signed
-          apk=UniversalRemote-0.1.0-rc5.2.apk
+          apk=UniversalRemote-0.1.0-rc6.apk
           "$signer" sign --ks "$file" --ks-type PKCS12 --ks-key-alias household --ks-pass env:STORE_PASS --key-pass env:STORE_PASS --out "signed/$apk" "tested/$apk"
           unset STORE_PASS
           cd signed
@@ -167,7 +167,7 @@ jobs:
           path: signed/
 
   prerelease:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/samsung-android' && vars.HOUSEHOLD_SIGNING != 'true' && github.event.head_commit.message == 'Publish verified Universal Remote RC5.2'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/samsung-android' && vars.HOUSEHOLD_SIGNING != 'true' && github.event.head_commit.message == 'Publish verified Universal Remote RC6'
     needs: [verify, emulator, network]
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -177,7 +177,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: UniversalRemote-0.1.0-rc5.2
+          name: UniversalRemote-0.1.0-rc6
           path: package
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
@@ -195,14 +195,14 @@ jobs:
           set -euo pipefail
           (cd package && sha256sum -c SHA256SUMS && grep -F "$GITHUB_SHA" revision.txt)
           test "$(gh api "repos/$GH_REPO/git/ref/heads/feature/samsung-android" --jq .object.sha)" = "$GITHUB_SHA"
-          cp screens/420dpi/preview.jpg RC5.2-Remote.jpg
-          cp screens/480dpi/preview.jpg RC5.2-Quick.jpg
+          cp screens/420dpi/preview.jpg RC6-Remote.jpg
+          cp screens/480dpi/preview.jpg RC6-Quick.jpg
           cp screens/480dpi/16-locked.png Compact.png
           cp screens/420dpi/05-remote-dark.png Remote.png
-          zip -q -r RC5.2-Screens.zip screens network -x '*.mp4'
-          gh release create v0.1.0-rc5.2 --prerelease --target "$GITHUB_SHA" \
-            --title 'Universal Remote 0.1.0-rc5.2' \
-            --notes "Android 8+ · Installs alongside RC4 and RC5.1 as Universal Remote RC5.2 using a separate test signature. Keep RC4 and approve the new pairing. In Quick access, allow locked controls and open for this show. Leave the compact remote on top, turn the display off and wake again. Wait for green Ready before pressing a key. Try TV Quick in your corner picker and the new volume card. The phone decides availability and authentication. [Test guide](https://github.com/$GH_REPO/blob/$GITHUB_SHA/TESTING.md) · [Signing](https://github.com/$GH_REPO/blob/$GITHUB_SHA/SIGNING.md). wake.mp4 and events.txt show the signed APK on Android 17 emulation with a simulated TV over TLS. Galaxy behavior still needs testing." \
-            package/* RC5.2-Remote.jpg RC5.2-Quick.jpg Remote.png Compact.png RC5.2-Screens.zip screens/480dpi/navigation.png screens/480dpi/widget.png screens/480dpi/14-notification.png screens/480dpi/15-locked-shade.png screens/480dpi/16-wake.png screens/480dpi/16-essentials.png screens/480dpi/14-device-request.png screens/480dpi/17-closed.png screens/480dpi/interactions.txt screens/*.mp4 network/wake.mp4 network/events.txt
-          gh release download v0.1.0-rc5.2 -p '*.apk' -D downloaded
+          zip -q -r RC6-Screens.zip screens network -x '*.mp4'
+          gh release create v0.1.0-rc6 --prerelease --target "$GITHUB_SHA" \
+            --title 'Universal Remote 0.1.0-rc6' \
+            --notes "Android 8+ · Installs alongside previous versions as Universal Remote RC6 using a separate test signature. Keep your paired copy. Tap Shows to speak or hold to type. Speech needs Android 12+ and an on-device recognizer. Playback depends on your TV and Netflix profile. [Test guide](https://github.com/$GH_REPO/blob/$GITHUB_SHA/TESTING.md) · [Signing](https://github.com/$GH_REPO/blob/$GITHUB_SHA/SIGNING.md). wake.mp4 and events.txt show the signed APK on Android 17 emulation with a simulated TV over TLS. Galaxy behavior still needs testing." \
+            package/* RC6-Remote.jpg RC6-Quick.jpg Remote.png Compact.png RC6-Screens.zip screens/480dpi/navigation.png screens/480dpi/widget.png screens/480dpi/14-notification.png screens/480dpi/15-locked-shade.png screens/480dpi/16-wake.png screens/480dpi/16-essentials.png screens/480dpi/14-device-request.png screens/480dpi/17-closed.png screens/480dpi/interactions.txt screens/*.mp4 network/wake.mp4 network/events.txt
+          gh release download v0.1.0-rc6 -p '*.apk' -D downloaded
           (cd downloaded && sha256sum -c ../package/SHA256SUMS)

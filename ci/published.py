@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
-PKG = "dev.ross.remote.rc52" if os.environ.get("SIDE_BY_SIDE") == "true" else "dev.ross.remote"
+PKG = "dev.ross.remote.rc6" if os.environ.get("SIDE_BY_SIDE") == "true" else "dev.ross.remote"
 OUT = Path("network")
 TOKEN = secrets.token_hex(12)
 events = Queue()

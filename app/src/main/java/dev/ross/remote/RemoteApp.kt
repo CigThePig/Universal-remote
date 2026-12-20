@@ -85,6 +85,9 @@ fun RemoteApp(remote: RemoteController, requestAccess: () -> Unit) {
             LocalContentColor provides colors.onSurface,
         ) {
             var panel by rememberSaveable(s.tv?.id, s.setup) { mutableStateOf<Panel?>(null) }
+            var voice by remember(s.tv?.id, s.setup) { mutableStateOf<Boolean?>(null) }
+            val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+            LaunchedEffect(s.saved) { if (s.saved) OfflineCatalog.load(context) }
             val show: (Panel) -> Unit = { panel = it }
             val close: () -> Unit = { panel = null }
             val c = colors
@@ -104,7 +107,8 @@ fun RemoteApp(remote: RemoteController, requestAccess: () -> Unit) {
                         Setup(s, remote, requestAccess, show)
                     } else {
                         Header(s, remote, show)
-                        if (s.live) Deck(s, remote, show) else Connection(s, remote, show)
+                        if (s.live) Deck(s, remote, show) { voice = it }
+                        else Connection(s, remote, show) { voice = true }
                     }
                 }
                 if (s.feedback.isNotBlank() && panel == null) {
@@ -117,6 +121,7 @@ fun RemoteApp(remote: RemoteController, requestAccess: () -> Unit) {
                     }
                 }
             }
+            voice?.let { ShowSheet(s, remote, it, false) { voice = null } }
             PowerQuestion(s, remote)
             panel?.let { current ->
                 ModalBottomSheet(
@@ -343,7 +348,7 @@ private fun Header(s: State, remote: RemoteController, show: (Panel) -> Unit) {
 }
 
 @Composable
-private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit) {
+private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit, shows: () -> Unit) {
     val waiting = s.status in setOf(Status.CONNECTING, Status.WAKE, Status.STARTING, Status.PAIR)
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 42.dp),
@@ -370,6 +375,8 @@ private fun Connection(s: State, remote: RemoteController, show: (Panel) -> Unit
                 else -> s.problem.ifEmpty { stringResource(R.string.ui_reconnect_or_choose) }
             }
         )
+        if (s.saved && powerChoice(s) == PowerAction.WAKE && s.tv?.quickEligible() == true && !waiting)
+            Item(stringResource(R.string.shows), stringResource(R.string.shows_wake_hint), Glyph.MIC, shows)
         if (!waiting) {
             Primary(if (s.status == Status.AUTH) stringResource(R.string.ui_pair_again) else stringResource(R.string.ui_reconnect)) {
                 remote.retry(reset = s.status == Status.AUTH)

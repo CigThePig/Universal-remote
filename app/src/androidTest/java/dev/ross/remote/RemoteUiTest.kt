@@ -1,6 +1,7 @@
 package dev.ross.remote
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -31,6 +32,16 @@ class RemoteUiTest {
             wifiMac = "20:11:22:33:44:55",
         )
     private val second = Tv("192.168.1.49", "other", "Bedroom", "UE43")
+    private val links = mutableListOf<NetflixRequest>()
+    private var hear: ((Hearing) -> Unit)? = null
+    private val scripted = object : ShowMic {
+        override val supported = true
+        override fun listen(emit: (Hearing) -> Unit) {
+            hear = emit
+            emit(Hearing.Listening("Play Stranger Things", .75f))
+        }
+        override fun cancel() { hear = null }
+    }
     private val fake =
         object : Provider {
             override fun scan() = flow {
@@ -48,6 +59,11 @@ class RemoteUiTest {
             override suspend fun app(tv: Tv,id: String,method: Method,launch: Boolean): AppResult {
                 launches.add(method)
                 return AppResult(200,AppStatus.VISIBLE,true)
+            }
+
+            override suspend fun title(tv: Tv, request: NetflixRequest): AppResult {
+                links.add(request)
+                return AppResult(201, AppStatus.RUNNING, true)
             }
 
             override fun session(tv: Tv, token: String?, commands: Flow<Command>) = flow {
@@ -130,7 +146,11 @@ class RemoteUiTest {
             val activity = rule.activity
             remote = RemoteController(activity.lifecycleScope, prefs, fake)
             remote.foreground(true, "Wi-Fi", 1L)
-            activity.setContent { RemoteApp(remote) { remote.scan() } }
+            activity.setContent {
+                CompositionLocalProvider(LocalShowMic provides scripted) {
+                    RemoteApp(remote) { remote.scan() }
+                }
+            }
         }
         tap("Find TVs")
         shot("02-search")
@@ -143,6 +163,35 @@ class RemoteUiTest {
         accept.complete(Unit)
         waitText("Connected")
         shot("05-remote-dark")
+        tap("Shows")
+        waitText("Play Stranger Things")
+        shot("05a-listening")
+        rule.runOnIdle {
+            Assert.assertTrue(links.isEmpty())
+            checkNotNull(hear)(Hearing.Final(listOf("Play Stranger Things on Netflix"), .99f))
+        }
+        waitText("Play on TV")
+        shot("05b-confirm")
+        tap("Play on TV")
+        waitText("Send again")
+        shot("05c-sent")
+        button("Close")
+        tap("Shows")
+        waitText("Play Stranger Things")
+        rule.runOnIdle { checkNotNull(hear)(Hearing.Final(listOf("Find The Office"), .95f)) }
+        waitText("The Office")
+        shot("05d-results")
+        rule.runOnIdle {
+            Assert.assertEquals("80057281", links.single().id)
+            Assert.assertFalse(remote.state.value.report("1", "17", "dev").contains("Stranger Things"))
+        }
+        button("Close")
+        tap("Shows")
+        waitText("Play Stranger Things")
+        rule.runOnIdle { checkNotNull(hear)(Hearing.Final(listOf("Play Wednesday"), .98f)) }
+        waitText("Send again")
+        rule.runOnIdle { Assert.assertEquals(listOf("80057281", "81231974"), links.map { it.id }) }
+        button("Close")
         button("Up")
         button("Volume up")
         tap("Touchpad")

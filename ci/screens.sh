@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 adb shell getprop ro.build.version.sdk
-adb install -r package/UniversalRemote-0.1.0-rc5.2.apk
+adb install -r package/UniversalRemote-0.1.0-rc6.apk
 pkg=dev.ross.remote
-if [[ "${SIDE_BY_SIDE:-}" == true ]]; then pkg+=.rc52; fi
+if [[ "${SIDE_BY_SIDE:-}" == true ]]; then pkg+=.rc6; fi
 adb shell am start -W -n "$pkg/dev.ross.remote.MainActivity" | tee screens-startup.txt
 sleep 2
 adb shell dumpsys meminfo "$pkg" | grep 'TOTAL PSS' || true

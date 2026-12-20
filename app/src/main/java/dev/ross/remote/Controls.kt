@@ -50,6 +50,8 @@ enum class Panel {
 }
 
 enum class Glyph(val path: String) {
+    MIC("M9 5A3 3 0 0 1 15 5V11A3 3 0 0 1 9 11ZM5 10V11A7 7 0 0 0 19 11V10M12 18V22M9 22H15"),
+    FIND("M3 10A7 7 0 1 1 17 10A7 7 0 1 1 3 10M15 15L21 21"),
     TV("M5 4H19Q22 4 22 7V15Q22 18 19 18H5Q2 18 2 15V7Q2 4 5 4ZM8 21H16"),
     POWER("M12 2V11 M6.5 5.5A9 9 0 1 0 17.5 5.5"),
     SETTINGS(
@@ -351,7 +353,7 @@ internal fun Rocker(modifier: Modifier, volume: Boolean, hit: (Key) -> Unit) {
 }
 
 @Composable
-fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
+fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit, shows: (Boolean) -> Unit) {
     val c = colors
     val prefs = s.prefs
     fun key(k: Key) = remote.send(Command.Button(k))
@@ -423,6 +425,11 @@ fun Deck(s: State, remote: RemoteController, panel: (Panel) -> Unit) {
                     .padding(5.dp)
             ) {
                 listOf(Panel.KEYPAD, Panel.MEDIA, Panel.APPS, Panel.TEXT).forEach {
+                    if (it == Panel.APPS) {
+                        Action(stringResource(R.string.shows), Modifier.weight(1.08f).height(68.dp),
+                            Glyph.MIC, true, c.primary, c.onPrimary, hold = { shows(false) },
+                            shape = RoundedCornerShape(25.dp)) { shows(true) }
+                    }
                     Action(
                         stringResource(it.res),
                         Modifier.weight(1f).height(68.dp),

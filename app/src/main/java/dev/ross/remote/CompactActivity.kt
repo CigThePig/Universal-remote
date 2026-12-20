@@ -141,7 +141,14 @@ open class CompactActivity : ComponentActivity() {
                     LocalHaptics provides s.prefs.haptics,
                     LocalContentColor provides colors.onSurface,
                 ) {
-                    Compact(s, remote, { finish() }, feedback, focused, ::dispatch) { controlsAllowed(it, initial.tv?.id) }
+                    var shows by remember { mutableStateOf(false) }
+                    val overLock = this@CompactActivity is LockedRemoteActivity
+                    val eligible = !overLock || (s.prefs.locked && s.prefs.lockedShows)
+                    Compact(s, remote, { finish() }, feedback, focused, ::dispatch,
+                        openShows = if (!eligible) null else ({ if (controlsAllowed(false, initial.tv?.id)) shows = true })
+                    ) { controlsAllowed(it, initial.tv?.id) }
+                    if (shows && eligible) ShowSheet(s, remote, true, overLock) { shows = false }
+                    LaunchedEffect(eligible) { if (!eligible) shows = false }
                 }
             }
         }
@@ -205,7 +212,7 @@ internal fun PowerQuestion(s: State, remote: RemoteController, allowed: () -> Bo
 @Composable
 internal fun Compact(
     s: State, remote: RemoteController, close: () -> Unit, feedback: Press?,
-    focused: Boolean, send: (Command) -> Unit, allowed: (Boolean) -> Boolean
+    focused: Boolean, send: (Command) -> Unit, openShows: (() -> Unit)? = null, allowed: (Boolean) -> Boolean
 ) {
     val c = colors
     val ready = s.live && focused
@@ -278,6 +285,9 @@ internal fun Compact(
                     Action(stringResource(if (expanded) R.string.compact_reduce else R.string.compact_expand),
                         Modifier.weight(1f).height(58.dp), if (expanded) Glyph.PAD else Glyph.UP, background = if (expanded) c.secondaryContainer else c.surfaceVariant,
                         tint = if (expanded) c.onSecondaryContainer else c.onSurface) { expanded = !expanded }
+                    if (openShows != null) Action(stringResource(R.string.shows),
+                        Modifier.weight(1f).height(58.dp), Glyph.MIC, background = c.primary,
+                        tint = c.onPrimary, click = openShows)
                     Action(Key.PLAY.text(), Modifier.weight(1f).height(58.dp), Glyph.PLAY) { hit(Key.PLAY) }
                     Action(Key.PAUSE.text(), Modifier.weight(1f).height(58.dp), Glyph.PAUSE) { hit(Key.PAUSE) }
                 }
