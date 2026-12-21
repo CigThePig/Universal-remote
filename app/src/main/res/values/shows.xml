@@ -22,7 +22,7 @@
     <string name="shows_none">No match in the offline index. Try a shorter name or paste a Netflix title link.</string>
     <string name="shows_bad_link">Use a netflix.com/title or netflix.com/watch link.</string>
     <string name="shows_search">Search on TV</string>
-    <string name="shows_search_help">Open Search on the TV and select its text field. Some apps use their own keyboard.</string>
+    <string name="shows_search_help">Open Search on the TV and select its text field. Netflix and some other apps may ignore phone text input.</string>
     <string name="shows_type">Send “%1$s”</string>
     <string name="shows_type_sent">Text queued. Check the TV search field.</string>
     <string name="shows_open">Open %1$s</string>
@@ -41,11 +41,12 @@
     <string name="shows_queued">Link queued for %1$s</string>
     <string name="shows_unsure">No confirmation from the TV. Check Netflix before trying again.</string>
     <string name="shows_failed">This method didn’t work. Try another or use TV search.</string>
-    <string name="shows_profile">If Netflix asks, choose your profile and send again.</string>
+    <string name="shows_profile">Check the TV. If Netflix asks, choose your profile and send again. If the title opens, use OK to play.</string>
     <string name="shows_resend">Send again</string>
     <string name="shows_methods">Launch method</string>
     <string name="shows_try">Try another method</string>
-    <string name="shows_auto">Play directly</string>
+    <string name="shows_catalog">Netflix catalog link</string>
+    <string name="shows_auto">Netflix watch link</string>
     <string name="shows_details">Open title page</string>
     <string name="shows_classic">Older Samsung TVs</string>
     <string name="shows_paired">Paired connection</string>
@@ -54,7 +55,7 @@
     <string name="shows_back">Back to results</string>
     <string name="shows_go">Try this method</string>
     <string name="shows_unlock">Unlock to set up the mic or change launch methods.</string>
-    <string name="shows_app_help">Direct playback is available for Netflix titles. For %1$s, open the app and select Search on the TV.</string>
+    <string name="shows_app_help">Netflix supports title requests on some TVs. For %1$s, open the app and select Search on the TV.</string>
     <string name="shows_find">Find a show</string>
     <string name="shows_destination">Watch on TV</string>
     <string name="shows_only_paired">Pair over the secure connection to send a title.</string>

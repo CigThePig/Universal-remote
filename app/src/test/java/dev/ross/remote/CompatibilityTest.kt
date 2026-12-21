@@ -246,6 +246,7 @@ class CompatibilityTest {
     @Test fun titlesUseOneWriteOnTheRecognizedPathOnly() = runBlocking {
         val xml = "<service><name>Netflix</name><state>running</state></service>"
         for ((route, expected) in listOf(
+            TitleRoute.CATALOG to "m=https://api-global.netflix.com/catalog/titles/movies/80057281&source_type=4",
             TitleRoute.WATCH to "m=https://www.netflix.com/watch/80057281&source_type=4",
             TitleRoute.DETAILS to "m=https://www.netflix.com/title/80057281&source_type=4",
             TitleRoute.CLASSIC to "v=80057281"
@@ -263,7 +264,7 @@ class CompatibilityTest {
                 assertEquals("GET", probe.method)
                 assertEquals("close", probe.headers["Connection"])
             }
-            val path = if (route == TitleRoute.WATCH) "/ws/apps/Netflix" else "/ws/app/Netflix"
+            val path = if (route in listOf(TitleRoute.CATALOG, TitleRoute.WATCH)) "/ws/apps/Netflix" else "/ws/app/Netflix"
             for (verb in listOf("GET", "POST", "GET")) {
                 val req = server.takeRequest()
                 assertEquals(verb, req.method)

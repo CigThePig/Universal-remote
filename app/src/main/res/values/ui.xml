@@ -269,7 +269,7 @@
     <string name="compact_close">Close remote</string>
     <string name="compact_unlock_reconnect">Unlock your phone and open Universal Remote to reconnect.</string>
     <string name="compact_same_wifi">Check that the TV and phone are on the same Wi-Fi.</string>
-    <string name="candidate_name">Universal Remote RC6</string>
+    <string name="candidate_name">Universal Remote RC6.1</string>
     <string name="watch_now">Open for this show</string>
     <string name="watch_hint">Leave the remote on top when you turn off the screen. Wake to use it again. Close it with × when done.</string>
     <string name="experiments">Try on your phone</string>

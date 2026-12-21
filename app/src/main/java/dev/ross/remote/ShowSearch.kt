@@ -7,11 +7,12 @@ import java.util.Locale
 private val validId = Regex("[1-9][0-9]{4,8}")
 private val link = Regex("""https://(?:www\.)?netflix\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:title|watch)/([1-9][0-9]{4,8})/?(?:[?#]\S*)?""", RegexOption.IGNORE_CASE)
 
-enum class TitleRoute { WATCH, DETAILS, CLASSIC, PAIRED }
+enum class TitleRoute { CATALOG, WATCH, DETAILS, CLASSIC, PAIRED }
 
 data class NetflixRequest(val id: String, val route: TitleRoute) {
     init { require(validId.matches(id)) }
     val payload get() = when (route) {
+        TitleRoute.CATALOG -> "m=https://api-global.netflix.com/catalog/titles/movies/$id&source_type=4"
         TitleRoute.CLASSIC -> "v=$id"
         TitleRoute.DETAILS -> "m=https://www.netflix.com/title/$id&source_type=4"
         else -> "m=https://www.netflix.com/watch/$id&source_type=4"

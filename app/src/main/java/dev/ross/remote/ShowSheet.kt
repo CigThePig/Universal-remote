@@ -36,6 +36,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
 private val TitleRoute.label get() = when (this) {
+    TitleRoute.CATALOG -> R.string.shows_catalog
     TitleRoute.WATCH -> R.string.shows_auto
     TitleRoute.DETAILS -> R.string.shows_details
     TitleRoute.CLASSIC -> R.string.shows_classic
@@ -81,7 +82,7 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
     val active = remember { mutableStateOf(true) }
     var audioSession by remember { mutableIntStateOf(0) }
     val index by produceState<ShowIndex?>(null) { value = OfflineCatalog.load(ctx.applicationContext) }
-    var route by remember { mutableStateOf(tv.titleRoute ?: TitleRoute.WATCH) }
+    var route by remember { mutableStateOf(tv.titleRoute ?: TitleRoute.CATALOG) }
     var begin by remember { mutableStateOf(voice) }
     var resumed by remember { mutableStateOf(life.currentState == Lifecycle.State.RESUMED) }
     var permissionPending by remember { mutableStateOf(false) }
@@ -346,7 +347,7 @@ internal fun ShowSheet(s: State, remote: RemoteController, voice: Boolean, restr
                         Primary(stringResource(when {
                             !s.live -> R.string.shows_wake
                             p.message != 0 -> R.string.shows_resend
-                            route == TitleRoute.WATCH -> R.string.shows_first
+                            route == TitleRoute.CATALOG || route == TitleRoute.WATCH -> R.string.shows_first
                             else -> R.string.shows_send
                         }), !s.busy && (s.live || (!locked && powerChoice(s) == PowerAction.WAKE))) { send(picked, route) }
                         if (!locked) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

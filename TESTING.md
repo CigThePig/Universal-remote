@@ -1,3 +1,15 @@
+# RC6.1 · Netflix catalog link test
+
+RC6 physical feedback on the Wi-Fi Samsung UN55NU7100: the phone reported sending requests but all four available launch methods left Netflix unchanged, including with Netflix already open. Native text injection into Netflix Search also had no effect. Those results do not establish why Netflix ignored the requests.
+
+RC6.1 defaults to a different catalog-link payload, based on the reported title-launch behavior of a 2021 Samsung Frame in [couch-tv](https://github.com/Seagey/couch-tv/blob/main/docs/SAMSUNG.md). It sends a single DIAL launch request to the paired TV. The TV can acknowledge transport without opening a title; the phone never contacts the Netflix catalog endpoint. This format has not been verified on the 2018 TV.
+
+Install **UniversalRemote-0.1.0-rc6.1.apk** alongside the paired copy and approve RC6.1 on the TV. With Netflix on an existing profile, tap **Shows**, say **“Play Wednesday on Netflix”**, and confirm **Play on TV**. Watch for a title card or playback. If it reaches a title card, use OK if needed. If the screen stays unchanged, report that once; no need to retest the four RC6 methods. The RC6.1 method is labelled **Netflix catalog link** under Launch method.
+
+If Netflix ignores this request too, the next experiment should inspect the TV's search interface and drive validated remote-navigation steps, rather than continuously vary link formats. Still need actual TV evidence for any such workflow.
+
+<details><summary>Earlier RC6 testing guide</summary>
+
 # RC6 · Try a show
 
 Install **UniversalRemote-0.1.0-rc6.apk** from the verified Android build. Keep the paired copy. The side-by-side test package has a new signature and needs separate TV approval. Use the older remote to approve it if needed.
@@ -18,3 +30,6 @@ If the mic is unavailable, hold **Shows** to type. If speaking and typing reach 
 The next send saves your method for this TV. In **Shows → Launch method**, choose **Ask before playing again** to reset it. Direct methods vary by firmware and Netflix version. If none works, **Search on TV** can send the name once you have opened a search field. Some apps ignore TV text input.
 
 **Useful feedback** is the exact phrase, the method that worked, and where the TV landed (profile picker, Netflix home, title page, playback or no change). No accounts, PINs, network addresses or repeated power tests needed.
+
+
+</details>

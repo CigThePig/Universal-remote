@@ -63,6 +63,7 @@ class ShowSearchTest {
         for (id in listOf("a", "1234567&bad=1", "00001", "80057281\n", "https://example.org")) {
             assertThrows(IllegalArgumentException::class.java) { NetflixRequest(id, TitleRoute.WATCH) }
         }
+        assertEquals("m=https://api-global.netflix.com/catalog/titles/movies/80057281&source_type=4", NetflixRequest("80057281", TitleRoute.CATALOG).payload)
         val show = NetflixRequest("80057281", TitleRoute.PAIRED)
         val cmd = Command.Launch(catalog.first(), show)
         val data = JSONObject(Samsung.frame(cmd)).getJSONObject("params").getJSONObject("data")

@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
-PKG = "dev.ross.remote.rc6" if os.environ.get("SIDE_BY_SIDE") == "true" else "dev.ross.remote"
+PKG = "dev.ross.remote.rc61" if os.environ.get("SIDE_BY_SIDE") == "true" else "dev.ross.remote"
 OUT = Path("network")
 TOKEN = secrets.token_hex(12)
 events = Queue()
@@ -165,7 +165,7 @@ def check_title():
     position("Send again")
     shot("07-title")
     expected = [("GET", "/ws/apps/Netflix"), ("GET", "/ws/app/Netflix"),
-                ("POST", "/ws/app/Netflix", "m=https://www.netflix.com/watch/80057281&source_type=4"),
+                ("POST", "/ws/app/Netflix", "m=https://api-global.netflix.com/catalog/titles/movies/80057281&source_type=4"),
                 ("GET", "/ws/app/Netflix")]
     assert Netflix.calls == expected, Netflix.calls
     log("Netflix fixture verified one title POST and the expected read-only probes")

@@ -184,6 +184,7 @@ class RemoteUiTest {
         shot("05d-results")
         rule.runOnIdle {
             Assert.assertEquals("80057281", links.single().id)
+            Assert.assertEquals(TitleRoute.CATALOG, links.single().route)
             Assert.assertFalse(remote.state.value.report("1", "17", "dev").contains("Stranger Things"))
         }
         button("Close")
