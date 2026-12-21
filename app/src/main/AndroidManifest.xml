@@ -1,0 +1,69 @@
+<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+    </queries>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:name=".RemoteAppHost"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/extraction"
+        android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network"
+        android:theme="@style/Theme.Remote"
+        android:icon="@mipmap/ic_launcher"
+        android:label="${remoteLabel}">
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".CompactActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="${applicationId}.compact"
+            android:launchMode="singleTask" android:label="@string/tv_remote" />
+        <!-- System UI can inspect this before onCreate. Only opted-in shortcuts target it. -->
+        <activity android:name=".LockedRemoteActivity" android:exported="false"
+            android:showWhenLocked="true" android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.locked" android:launchMode="singleTask"
+            android:label="@string/widget_open" />
+        <!-- Optional launcher for OEM app pickers. It accepts no commands or destinations. -->
+        <activity android:name=".TvShortcut" android:enabled="false" android:exported="true"
+            android:showWhenLocked="true" android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.shortcut" android:launchMode="singleTask"
+            android:icon="@mipmap/ic_tv" android:label="@string/shortcut_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!-- Disabled by default. The app enables it only on API 30+ after consent. -->
+        <service tools:targetApi="30" android:name=".TvControls" android:enabled="false" android:exported="true"
+            android:permission="android.permission.BIND_CONTROLS" android:label="@string/tv_remote"
+            android:icon="@mipmap/ic_tv">
+            <intent-filter><action android:name="android.service.controls.ControlsProviderService" /></intent-filter>
+        </service>
+        <receiver android:name=".MuteWidget" android:exported="false" android:label="@string/widget_mute">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/mute_widget" />
+        </receiver>
+        <receiver android:name=".QuickReceiver" android:exported="false" />
+        <receiver android:name=".RemoteWidget" android:exported="false" android:label="@string/tv_remote">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_widget" />
+        </receiver>
+        <receiver android:name=".NavigationWidget" android:exported="false" android:label="@string/navigation_widget">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/navigation_widget" />
+        </receiver>
+        <service android:name=".RemoteTile" android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:icon="@drawable/ic_quick" android:label="@string/tv_remote">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+    </application>
+</manifest>

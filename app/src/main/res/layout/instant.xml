@@ -1,0 +1,20 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="48dp" android:gravity="center"
+    android:orientation="horizontal">
+    <TextView android:id="@+id/open" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:background="@drawable/pad_side"
+        android:contentDescription="@string/widget_open"
+        android:text="@string/widget_label" android:textStyle="bold" android:textSize="18sp" android:textColor="#A4F4D4"/>
+    <TextView android:id="@+id/down" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:background="@drawable/pad_side"
+        android:contentDescription="@string/widget_down"
+        android:text="@string/widget_minus" android:textStyle="bold" android:textSize="21sp" android:textColor="#EFF7FF"/>
+    <TextView android:id="@+id/mute" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:background="@drawable/pad_accent"
+        android:contentDescription="@string/widget_mute"
+        android:text="@string/widget_silence" android:textStyle="bold" android:textSize="14sp" android:textColor="#102F26"/>
+    <TextView android:id="@+id/up" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:background="@drawable/pad_side"
+        android:contentDescription="@string/widget_up"
+        android:text="@string/widget_plus" android:textStyle="bold" android:textSize="21sp" android:textColor="#EFF7FF"/>
+</LinearLayout>

@@ -1,0 +1,13 @@
+<resources>
+    <!-- Name of the compact remote, the widget and the Quick Settings tile -->
+    <string name="tv_remote">TV remote</string>
+    <!-- Quick access feedback -->
+    <string name="quick_reconnect">Open the remote to reconnect</string>
+    <string name="quick_unlock">Unlock your phone to use TV controls, or allow them while locked in Quick access</string>
+    <!-- Lock screen notification -->
+    <string name="quick_channel">TV shortcuts</string>
+    <string name="quick_notification_open">Tap to open · Expand for controls</string>
+    <string name="quick_notification_volume">Expand for volume and mute</string>
+    <string name="quick_vol_down">Vol −</string>
+    <string name="quick_vol_up">Vol +</string>
+</resources>

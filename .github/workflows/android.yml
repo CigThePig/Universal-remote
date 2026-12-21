@@ -1,0 +1,208 @@
+name: Android
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'feature/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: ${{ github.event_name != 'push' }}
+      - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-37.2' 'build-tools;36.0.0'
+      - run: bash ci/gradle.sh testDebugUnitTest lintDebug --continue
+      - name: Test and lint totals
+        if: always()
+        run: |
+          grep -A1 'class="counter"' app/build/reports/tests/testDebugUnitTest/index.html || true
+          grep -E 'Warning:|errors, ' app/build/reports/lint-results-debug.txt || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: reports
+          path: app/build/reports/
+  emulator:
+    env:
+      SIDE_BY_SIDE: ${{ vars.HOUSEHOLD_SIGNING != 'true' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'feature/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: ${{ github.event_name != 'push' }}
+      - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-37.2' 'build-tools;36.0.0'
+      - run: |
+          flags=()
+          if [[ "$SIDE_BY_SIDE" == true ]]; then flags+=(-PparallelCandidate); fi
+          bash ci/gradle.sh assembleDebug assembleDebugAndroidTest assembleRelease "${flags[@]}"
+      - name: Sign and verify consumer test build
+        run: |
+          mkdir package
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="package/UniversalRemote-0.1.0-rc6.1.apk"
+          # A private, job-local test identity. Household builds are signed separately.
+          export TEMP_PASS="$(openssl rand -hex 32)"
+          keystore="$RUNNER_TEMP/test.p12"
+          trap 'rm -f "$keystore"' EXIT
+          keytool -genkeypair -alias test -storetype PKCS12 -keystore "$keystore" -storepass:env TEMP_PASS -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Universal Remote Test"
+          "$tools/apksigner" sign --ks "$keystore" --ks-pass env:TEMP_PASS --ks-key-alias test --key-pass env:TEMP_PASS --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > /tmp/badging
+          grep -E "^package:|sdkVersion|targetSdkVersion|uses-permission:" /tmp/badging
+          pkg=dev.ross.remote
+          if [[ "$SIDE_BY_SIDE" == true ]]; then pkg+=.rc61; fi
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > /tmp/manifest
+          grep -F 'android.permission.BIND_CONTROLS' /tmp/manifest
+          grep -F 'dev.ross.remote.TvShortcut' /tmp/manifest
+          grep -Fq "name='$pkg' versionCode='9' versionName='0.1.0-rc6.1'" /tmp/badging
+          ! grep -q 'application-debuggable' /tmp/badging || exit 1
+          unzip -p "$apk" 'classes*.dex' | strings > /tmp/code
+          grep -F "${GITHUB_SHA:0:12}" /tmp/code
+          grep -F 'CompactActivity;' /tmp/code | head -3
+          rm -f package/*.idsig
+          cd package
+          stat -c '%s bytes' *.apk
+          sha256sum *.apk | tee SHA256SUMS
+          echo "$GITHUB_SHA  run $GITHUB_RUN_ID" > revision.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: UniversalRemote-0.1.0-rc6.1
+          path: package/
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '37.0'
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          script: bash ci/screens.sh
+      - name: Review emulator contact sheet
+        if: always()
+        run: |
+          if ls screens/420dpi/*.png >/dev/null 2>&1; then
+            python3 -m pip install --quiet Pillow
+            python3 ci/gallery.py
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: Remote-screens
+          path: screens/
+
+  network:
+    needs: emulator
+    uses: ./.github/workflows/published.yml
+
+  household:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/samsung-android' && vars.HOUSEHOLD_SIGNING == 'true'
+    needs: [verify, emulator, network]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: household
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: UniversalRemote-0.1.0-rc6.1
+          path: tested
+      - name: Check candidate
+        working-directory: tested
+        run: sha256sum -c SHA256SUMS && grep -F "$GITHUB_SHA" revision.txt
+      # No project checkout or Gradle code in this job. Approve the exact workflow before use.
+      - name: Sign a separate copy with the protected household identity
+        env:
+          KEYSTORE: ${{ secrets.HOUSEHOLD_P12 }}
+          STORE_PASS: ${{ secrets.HOUSEHOLD_PASSWORD }}
+          CERT: ${{ vars.HOUSEHOLD_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          file="$(mktemp)"
+          trap 'rm -f "$file"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$file"
+          unset KEYSTORE
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          mkdir signed
+          apk=UniversalRemote-0.1.0-rc6.1.apk
+          "$signer" sign --ks "$file" --ks-type PKCS12 --ks-key-alias household --ks-pass env:STORE_PASS --key-pass env:STORE_PASS --out "signed/$apk" "tested/$apk"
+          unset STORE_PASS
+          cd signed
+          "$signer" verify --print-certs "$apk" > certificate.txt
+          test -n "$CERT"
+          test "$(awk '/certificate SHA-256 digest:/{print $NF}' certificate.txt)" = "$CERT"
+          rm -f *.idsig
+          sha256sum "$apk" > SHA256SUMS
+          cp ../tested/revision.txt .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Household-signed
+          path: signed/
+
+  prerelease:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/samsung-android' && vars.HOUSEHOLD_SIGNING != 'true' && github.event.head_commit.message == 'Publish verified Universal Remote RC6.1'
+    needs: [verify, emulator, network]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: UniversalRemote-0.1.0-rc6.1
+          path: package
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: Remote-screens
+          path: screens
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: Published-network
+          path: network
+      - name: Publish candidate and verify public download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          (cd package && sha256sum -c SHA256SUMS && grep -F "$GITHUB_SHA" revision.txt)
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/feature/samsung-android" --jq .object.sha)" = "$GITHUB_SHA"
+          cp screens/420dpi/preview.jpg RC6.1-Remote.jpg
+          cp screens/480dpi/preview.jpg RC6.1-Quick.jpg
+          cp screens/480dpi/16-locked.png Compact.png
+          cp screens/420dpi/05-remote-dark.png Remote.png
+          zip -q -r RC6.1-Screens.zip screens network -x '*.mp4'
+          gh release create v0.1.0-rc6.1 --prerelease --target "$GITHUB_SHA" \
+            --title 'Universal Remote 0.1.0-rc6.1' \
+            --notes "Android 8+ · Installs alongside previous versions as Universal Remote RC6.1 using a separate test signature. Keep your paired copy. Tap Shows to speak or hold to type. Speech needs Android 12+ and an on-device recognizer. Playback depends on your TV and Netflix profile. [Test guide](https://github.com/$GH_REPO/blob/$GITHUB_SHA/TESTING.md) · [Signing](https://github.com/$GH_REPO/blob/$GITHUB_SHA/SIGNING.md). wake.mp4 and events.txt show the signed APK on Android 17 emulation with a simulated TV over TLS. Galaxy behavior still needs testing." \
+            package/* RC6.1-Remote.jpg RC6.1-Quick.jpg Remote.png Compact.png RC6.1-Screens.zip screens/480dpi/navigation.png screens/480dpi/widget.png screens/480dpi/14-notification.png screens/480dpi/15-locked-shade.png screens/480dpi/16-wake.png screens/480dpi/16-essentials.png screens/480dpi/14-device-request.png screens/480dpi/17-closed.png screens/480dpi/interactions.txt screens/*.mp4 network/wake.mp4 network/events.txt
+          gh release download v0.1.0-rc6.1 -p '*.apk' -D downloaded
+          (cd downloaded && sha256sum -c ../package/SHA256SUMS)
